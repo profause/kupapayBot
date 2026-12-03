@@ -1,0 +1,145 @@
+version: '3'
+
+dotenv: ['.env']
+
+vars:
+  APP_NAME: kupapaybot
+  MAIN_PATH: ./cmd/api
+  BUILD_DIR: ./bin
+  MIGRATION_DIR: ./migrations
+  DATABASE_USER: '{{.DB_USER | default "postgres"}}'
+  DATABASE_PASSWORD: '{{.DB_PASSWORD | default "postgres"}}'
+  DATABASE_HOST: '{{coalesce .DB_WRITE_HOST .DB_HOST "localhost"}}'
+  DATABASE_PORT: '{{.DB_PORT | default "5432"}}'
+  DATABASE_NAME: '{{.DB_NAME | default "kupapaybot"}}'
+  DATABASE_SSLMODE: '{{.DB_SSL_MODE | default "disable"}}'
+  DATABASE_URL: "postgresql://{{.DATABASE_USER}}:{{.DATABASE_PASSWORD}}@{{.DATABASE_HOST}}:{{.DATABASE_PORT}}/{{.DATABASE_NAME}}?sslmode={{.DATABASE_SSLMODE}}"
+
+env:
+  GO_ENV: '{{.GO_ENV | default "development"}}'
+  AIR: air
+  AIR_DIR: .air
+
+tasks:
+  default:
+    desc: List all available tasks
+    cmds:
+      - task --list
+
+  # Development
+  dev:
+    desc: Run the API and conversation worker with hot reload
+    cmds:
+      - "{{.AIR}} -c {{.AIR_DIR}}/api.toml"
+
+  run:
+    desc: Run the application
+    cmds:
+      - go run {{.MAIN_PATH}}
+
+  build:
+    desc: Build the binary
+    cmds:
+      - mkdir -p {{.BUILD_DIR}}
+      - go build -o {{.BUILD_DIR}}/api {{.MAIN_PATH}}
+
+  # Quality
+  fmt:
+    desc: Format code
+    cmds:
+      - gofmt -w ./cmd ./internal ./pkg
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  test:
+    desc: Run all tests
+    cmds:
+      - go test ./...
+
+  test:coverage:
+    desc: Run tests with coverage
+    cmds:
+      - go test -coverprofile=coverage.out ./...
+      - go tool cover -html=coverage.out -o coverage.html
+
+  check:
+    desc: Format, vet and test
+    cmds:
+      - task fmt
+      - task vet
+      - task test
+
+  # Dependencies
+  deps:
+    desc: Download dependencies
+    cmds:
+      - go mod download
+
+  deps:tidy:
+    desc: Tidy dependencies
+    cmds:
+      - go mod tidy
+
+  # Database migrations (goose)
+  migrate:up:
+    desc: Run all pending migrations
+    silent: true
+    cmds:
+      - goose -dir {{.MIGRATION_DIR}} -allow-missing postgres "{{.DATABASE_URL}}" up
+
+  migrate:down:
+    desc: Roll back the last migration
+    silent: true
+    cmds:
+      - goose -dir {{.MIGRATION_DIR}} postgres "{{.DATABASE_URL}}" down
+
+  migrate:status:
+    desc: Show migration status
+    silent: true
+    cmds:
+      - goose -dir {{.MIGRATION_DIR}} postgres "{{.DATABASE_URL}}" status
+
+  migrate:create:
+    desc: "Create a migration (usage: task migrate:create -- <name>)"
+    silent: true
+    cmds:
+      - goose -dir {{.MIGRATION_DIR}} create {{.CLI_ARGS}} sql
+
+  migrate:redo:
+    desc: Roll back and re-apply the last migration
+    silent: true
+    cmds:
+      - goose -dir {{.MIGRATION_DIR}} postgres "{{.DATABASE_URL}}" redo
+
+  # Local dependencies
+  local:deps:start:
+    desc: Start Postgres and Redis
+    cmds:
+      - docker compose up -d db redis
+
+  local:deps:stop:
+    desc: Stop Postgres and Redis
+    cmds:
+      - docker compose stop db redis
+
+  local:deps:clean:
+    desc: Stop and remove the local dependency volumes
+    cmds:
+      - docker compose down -v
+
+  # Tools
+  tools:install:
+    desc: Install development tools
+    cmds:
+      - go install github.com/air-verse/air@latest
+      - go install github.com/pressly/goose/v3/cmd/goose@latest
+
+  tools:check:
+    desc: Check required tools
+    cmds:
+      - command -v air >/dev/null 2>&1 && echo "✓ air" || echo "✗ air (task tools:install)"
+      - command -v goose >/dev/null 2>&1 && echo "✓ goose" || echo "✗ goose (task tools:install)"
+      - command -v task >/dev/null 2>&1 && echo "✓ task" || echo "✗ task (https://taskfile.dev)"

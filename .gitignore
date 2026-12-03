@@ -1,0 +1,26 @@
+# Local
+.env
+.env.*
+!.env.example
+
+# Binaries
+bin/
+tmp/
+dist/
+*.exe
+*.test
+*.out
+
+# Coverage
+coverage.out
+coverage.html
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Logs
+*.log
+build-errors.log
