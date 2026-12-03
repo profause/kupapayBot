@@ -26,7 +26,7 @@ Everything here is derived from code in this repository. When in doubt, follow t
 | API docs           | `swaggo/swag`                                     | `docs/` (generated)    |
 | Hot reload / tasks | `air`, `Taskfile.yml`, `docker-compose.yml`       | repo root              |
 
-Go version is pinned in `go.mod` (`go 1.26.2` in this project).
+Go version is pinned in `go.mod` (`go 1.26.0` in this project).
 
 ---
 
@@ -496,3 +496,33 @@ safe default.
 - Decimal JSON defaults to quoted strings; `configureDecimalJSON()` flips the whole API to numbers.
 - Swagger silently drops types from packages missing in the `go:generate` directory list.
 - Keep route annotation paths identical to the mounted group + route, or `/docs` lies.
+- Never hardcode `GOROOT` in shell profiles. `GOTOOLCHAIN=auto` execs the toolchain named by
+  `go.mod`, and a pinned `GOROOT` pointing at an older install makes that toolchain reuse the old
+  `pkg/tool` binaries: `compile: version "go1.25.5" does not match go tool version "go1.26.0"`.
+  Let Go derive `GOROOT`, or install the version from `go.mod` as the system Go.
+
+---
+
+## 16. Deployment (Railway)
+
+One service built from the root `Dockerfile` (multi-stage, non-root) next to Railway-managed
+Postgres and Redis. Build with `railway up`, or connect the GitHub repo (`main`) for auto-deploy.
+
+- `APP_PORT` falls back to Railway's injected `PORT` (`pkg/config` binds `APP_PORT` then `PORT`).
+- New Railway services cannot opt into Config as Code, so `railway.json` is ignored: there is no
+  platform pre-deploy hook. `docker-entrypoint.sh` runs `/app/goose up` and then `exec`s the API,
+  which keeps migrations versioned with the binary that runs them and fails the container on error.
+- The runtime image ships `goose` (pinned) and `/app/migrations`; the entrypoint needs three
+  variables (goose reads them, no shell expansion involved):
+  `GOOSE_DRIVER=postgres`,
+  `GOOSE_DBSTRING=postgres://${{Postgres.PGUSER}}:${{Postgres.PGPASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}?sslmode=disable`,
+  `GOOSE_MIGRATION_DIR=/app/migrations`.
+- App variables map Railway plugin values: `DB_*` from `${{Postgres.PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE}}`,
+  `REDIS_*` from `${{Redis.REDISHOST/REDISPORT/REDISUSER/REDISPASSWORD}}`. Use `DB_SSL_MODE=disable`,
+  `REDIS_TLS_ENABLED=false` on the private network and keep `LOGGER_OUTPUT=stdout`.
+- `APP_ENV=production` makes `WHATSAPP_APP_SECRET` mandatory: without it every inbound webhook is
+  rejected with 403.
+- Public callbacks: Meta → `https://<domain>/webhook/v1/whatsapp`,
+  core API → `https://<domain>/webhook/v1/core/transfers/status`.
+- Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`; Fx handles SIGTERM, but Railway drains for 0s by
+  default.

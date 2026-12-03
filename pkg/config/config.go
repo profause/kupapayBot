@@ -278,7 +278,7 @@ func (s *service) Load() error {
 		// app
 		{"app.name", "APP_NAME", ""},
 		{"app.env", "APP_ENV", ""},
-		{"app.port", "APP_PORT", ""},
+		{"app.port", "APP_PORT", "PORT"},
 		{"app.host", "APP_HOST", ""},
 		{"app.apiprefix", "APP_APIPREFIX", ""},
 		{"app.apiversion", "APP_APIVERSION", ""},

@@ -24,3 +24,6 @@ coverage.html
 # Logs
 *.log
 build-errors.log
+
+# Railway CLI link state (machine-specific)
+.railway/
