@@ -16,37 +16,30 @@ import (
 // references are ignored rather than guessed at.
 var ErrNotFound = errors.New("transfer route not found")
 
-// Route maps a core-API transfer reference back to the WhatsApp number that
-// started it. It carries no amounts or statuses: those always come from the
-// core API.
+// Route maps a transfer reference to the WhatsApp number used for status
+// callbacks. It carries no amounts or statuses.
 type Route struct {
-	ID              uuid.UUID `json:"id"`
-	TransferRef     string    `json:"transferRef"`
-	WaID            string    `json:"waId"`
-	OfferID         string    `json:"offerId"`
-	ClientReference string    `json:"clientReference"`
-	CreatedAt       time.Time `json:"createdAt"`
+	ID          uuid.UUID `json:"id"`
+	TransferRef string    `json:"transferRef"`
+	WaID        string    `json:"waId"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 type RouteModel struct {
 	bun.BaseModel `bun:"table:transfer_routes,alias:transfer_route"`
 
-	ID              uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
-	TransferRef     string    `bun:"transfer_ref,notnull,type:varchar,unique"`
-	WaID            string    `bun:"wa_id,notnull,type:varchar"`
-	OfferID         string    `bun:"offer_id,type:varchar"`
-	ClientReference string    `bun:"client_reference,type:varchar"`
-	CreatedAt       time.Time `bun:"created_at,type:timestamp,notnull,nullzero,default:current_timestamp"`
+	ID          uuid.UUID `bun:"id,pk,type:uuid,default:gen_random_uuid()"`
+	TransferRef string    `bun:"transfer_ref,notnull,type:varchar,unique"`
+	WaID        string    `bun:"wa_id,notnull,type:varchar"`
+	CreatedAt   time.Time `bun:"created_at,type:timestamp,notnull,nullzero,default:current_timestamp"`
 }
 
 func (m *RouteModel) toRoute() *Route {
 	return &Route{
-		ID:              m.ID,
-		TransferRef:     m.TransferRef,
-		WaID:            m.WaID,
-		OfferID:         m.OfferID,
-		ClientReference: m.ClientReference,
-		CreatedAt:       m.CreatedAt,
+		ID:          m.ID,
+		TransferRef: m.TransferRef,
+		WaID:        m.WaID,
+		CreatedAt:   m.CreatedAt,
 	}
 }
 
@@ -78,24 +71,6 @@ func NewStore(db *database.PostgresSQL) (*Store, error) {
 		return nil, fmt.Errorf("create transfer_routes_wa_id_idx: %w", err)
 	}
 	return store, nil
-}
-
-// Remember is idempotent on the transfer reference, so a retried transfer
-// creation cannot create a second route.
-func (s *Store) Remember(ctx context.Context, route Route) error {
-	model := &RouteModel{
-		TransferRef:     route.TransferRef,
-		WaID:            route.WaID,
-		OfferID:         route.OfferID,
-		ClientReference: route.ClientReference,
-	}
-	if _, err := s.db.NewInsert().
-		Model(model).
-		On("CONFLICT (transfer_ref) DO NOTHING").
-		Exec(ctx); err != nil {
-		return fmt.Errorf("remember transfer route: %w", err)
-	}
-	return nil
 }
 
 func (s *Store) GetByRef(ctx context.Context, transferRef string) (*Route, error) {

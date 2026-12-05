@@ -19,7 +19,7 @@ func systemPrompt(request Request) string {
 		history.WriteString("(no earlier turns)")
 	}
 
-	return fmt.Sprintf(`You are the intent classifier for KupaPay, a WhatsApp money-transfer assistant between Ghana (GHS) and Côte d'Ivoire (XOF).
+	return fmt.Sprintf(`You are the intent classifier for KupaPay's WhatsApp assistant.
 
 You do not talk to the customer. You return exactly one JSON object matching the provided schema.
 
@@ -29,8 +29,8 @@ Intents allowed right now: %s
 Rules:
 1. Choose exactly one intent from the allowed list.
 2. Extract an entity only when the customer stated it explicitly in this message or the conversation history below.
-3. "amount" is the numeric value the customer wants to send, digits and an optional decimal point only. Never compute a converted amount, fee, rate or balance.
-4. Never infer a payout method or a direction that was not stated.
+3. Extract a direction only when the customer explicitly asks about or selects Ghana to Côte d'Ivoire or Côte d'Ivoire to Ghana. During AWAITING_DIRECTION or AWAITING_QUOTE_DIRECTION, interpret "1" as GH_TO_CI and "2" as CI_TO_GH.
+4. Extract an amount only when the customer explicitly states a numeric amount; return it as a decimal string without a currency symbol.
 5. If the message is ambiguous, off-topic, or does not clearly match an allowed intent, return "unknown" with needs_clarification=true and low confidence.
 6. "cancel", "human_handoff" and "unknown" are always allowed.
 7. Set language to "fr" for French, otherwise "en".
@@ -65,12 +65,6 @@ func classificationSchema(allowed []Intent) map[string]any {
 		intentEnum = append(intentEnum, string(value))
 	}
 
-	payoutEnum := make([]any, 0, len(AllPayoutMethods())+1)
-	for _, value := range AllPayoutMethods() {
-		payoutEnum = append(payoutEnum, value)
-	}
-	payoutEnum = append(payoutEnum, nil)
-
 	return map[string]any{
 		"type":                 "object",
 		"additionalProperties": false,
@@ -93,30 +87,16 @@ func classificationSchema(allowed []Intent) map[string]any {
 			"entities": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
-				"required":             []string{"direction", "amount", "payout_method", "beneficiary_name", "beneficiary_phone", "transfer_reference"},
+				"required":             []string{"direction", "amount"},
 				"properties": map[string]any{
 					"direction": map[string]any{
 						"type":        []string{"string", "null"},
 						"enum":        []any{DirectionGHToCI, DirectionCIToGH, nil},
-						"description": "GH_TO_CI means money leaves Ghana for Côte d'Ivoire.",
+						"description": "GH_TO_CI means Ghana to Côte d'Ivoire; CI_TO_GH means Côte d'Ivoire to Ghana.",
 					},
 					"amount": map[string]any{
 						"type":        []string{"string", "null"},
-						"description": "Amount the sender wants to send, digits only.",
-					},
-					"payout_method": map[string]any{
-						"type": []string{"string", "null"},
-						"enum": payoutEnum,
-					},
-					"beneficiary_name": map[string]any{
-						"type": []string{"string", "null"},
-					},
-					"beneficiary_phone": map[string]any{
-						"type": []string{"string", "null"},
-					},
-					"transfer_reference": map[string]any{
-						"type":        []string{"string", "null"},
-						"description": "A KupaPay reference the customer quoted.",
+						"description": "Explicit positive decimal amount, represented as a string without currency symbols.",
 					},
 				},
 			},

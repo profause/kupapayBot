@@ -13,8 +13,7 @@ type Button struct {
 	Title string
 }
 
-// Section is an interactive list section. Lists allow up to 10 rows, which is
-// how the bot offers all five payout methods without a second question.
+// Section is an interactive list section. Lists allow up to 10 rows.
 type Section struct {
 	Title string
 	Rows  []Button

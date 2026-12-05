@@ -217,8 +217,8 @@ type MCPConfig struct {
 	APIKey string
 }
 
-// CoreAPIConfig points at the separate KupaPay API that owns fx, offers,
-// transfers, payments and the ledger.
+// CoreAPIConfig points at the separate KupaPay API that provides rates and
+// quote requests.
 type CoreAPIConfig struct {
 	BaseURL       string
 	APIKey        string

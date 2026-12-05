@@ -25,12 +25,21 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	asOf := time.Date(2026, time.December, 5, 1, 0, 0, 0, time.UTC)
 	core := &coreStub{
 		rate: &coreapi.Rate{
-			Base:      "GHS",
-			Quote:     "XOF",
-			Rate:      decimal.RequireFromString("15.1234567890123456789"),
-			Source:    "core",
-			AsOf:      asOf,
-			ExpiresAt: ptr(asOf.Add(time.Hour)),
+			Direction: "GHS_TO_XOF",
+			BuyRate:   decimal.RequireFromString("15.1234567890123456789"),
+			MidRate:   decimal.RequireFromString("15.234567890123456789"),
+			SellRate:  decimal.RequireFromString("15.34567890123456789"),
+			CrossRate: decimal.RequireFromString("15.4567890123456789"),
+			UpdatedAt: asOf.Format(time.RFC3339Nano),
+		},
+		quote: &coreapi.Quote{
+			ID:           "quote-1",
+			Identifier:   "233500000001",
+			Amount:       decimal.RequireFromString("3000"),
+			Direction:    "GHS_TO_XOF",
+			ExchangeRate: decimalPtr("52.35"),
+			Fee:          decimalPtr("15"),
+			ExpiresAt:    "2026-12-05T02:00:00Z",
 		},
 	}
 	handler := newTestHandler(t, core, "test-api-key")
@@ -55,8 +64,15 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() error = %v", err)
 	}
-	if len(tools.Tools) != 1 || tools.Tools[0].Name != "get_exchange_rate" {
-		t.Fatalf("tools = %#v, want only get_exchange_rate", tools.Tools)
+	if len(tools.Tools) != 2 {
+		t.Fatalf("tool count = %d, want get_exchange_rate and create_quote", len(tools.Tools))
+	}
+	foundTools := make(map[string]bool)
+	for _, tool := range tools.Tools {
+		foundTools[tool.Name] = true
+	}
+	if !foundTools["get_exchange_rate"] || !foundTools["create_quote"] {
+		t.Fatalf("tools = %#v, want get_exchange_rate and create_quote", tools.Tools)
 	}
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -76,14 +92,17 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	if !ok {
 		t.Fatalf("StructuredContent type = %T, want map[string]any", result.StructuredContent)
 	}
-	if output["rate"] != "15.1234567890123456789" {
-		t.Errorf("rate = %v, want exact Core API decimal", output["rate"])
+	if output["buy_rate"] != "15.1234567890123456789" {
+		t.Errorf("buy_rate = %v, want exact Core API decimal", output["buy_rate"])
 	}
 	if output["base"] != "GHS" || output["quote"] != "XOF" {
 		t.Errorf("pair = %v/%v, want GHS/XOF", output["base"], output["quote"])
 	}
-	if output["as_of"] != asOf.Format(time.RFC3339Nano) {
-		t.Errorf("as_of = %v, want %s", output["as_of"], asOf.Format(time.RFC3339Nano))
+	if output["mid_rate"] != "15.234567890123456789" || output["sell_rate"] != "15.34567890123456789" {
+		t.Errorf("returned rates = %#v", output)
+	}
+	if output["updated_at"] != asOf.Format(time.RFC3339Nano) {
+		t.Errorf("updated_at = %v, want %s", output["updated_at"], asOf.Format(time.RFC3339Nano))
 	}
 	if core.rateCalls != 1 || core.lastBase != "GHS" || core.lastQuote != "XOF" {
 		t.Errorf("Core API calls = %d (%s/%s), want one GHS/XOF call", core.rateCalls, core.lastBase, core.lastQuote)
@@ -104,6 +123,56 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	}
 	if core.rateCalls != 1 {
 		t.Errorf("Core API calls after invalid pair = %d, want 1", core.rateCalls)
+	}
+
+	quoteResult, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "create_quote",
+		Arguments: map[string]any{
+			"amount":               "3000",
+			"source_currency":      "GHS",
+			"destination_currency": "XOF",
+			"identifier":           "233500000001",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(create_quote) error = %v", err)
+	}
+	if quoteResult.IsError {
+		t.Fatalf("CallTool(create_quote) returned tool error: %v; result: %#v", quoteResult.GetError(), quoteResult)
+	}
+	quoteOutput, ok := quoteResult.StructuredContent.(map[string]any)
+	if !ok {
+		t.Fatalf("quote StructuredContent type = %T, want map[string]any", quoteResult.StructuredContent)
+	}
+	if quoteOutput["amount"] != "3000" || quoteOutput["source_currency"] != "GHS" ||
+		quoteOutput["destination_currency"] != "XOF" || quoteOutput["exchange_rate"] != "52.35" ||
+		quoteOutput["fee"] != "15" || quoteOutput["expires_at"] != "2026-12-05T02:00:00Z" {
+		t.Errorf("quote output = %#v", quoteOutput)
+	}
+	if core.quoteCalls != 1 || core.lastQuoteInput.Identifier != "233500000001" ||
+		core.lastQuoteInput.Amount.String() != "3000" ||
+		core.lastQuoteInput.SourceCurrency != "GHS" || core.lastQuoteInput.DestinationCurrency != "XOF" ||
+		core.lastIdempotencyKey == "" {
+		t.Errorf("CreateQuote call = %#v (calls %d, key %q)", core.lastQuoteInput, core.quoteCalls, core.lastIdempotencyKey)
+	}
+
+	invalidQuote, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "create_quote",
+		Arguments: map[string]any{
+			"amount":               "0",
+			"source_currency":      "GHS",
+			"destination_currency": "XOF",
+			"identifier":           "233500000001",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(create_quote invalid amount) transport error = %v", err)
+	}
+	if !invalidQuote.IsError {
+		t.Fatal("CallTool(create_quote invalid amount) expected an MCP tool error")
+	}
+	if core.quoteCalls != 1 {
+		t.Errorf("Core API quote calls after invalid amount = %d, want 1", core.quoteCalls)
 	}
 }
 
@@ -195,11 +264,16 @@ func newTestHandler(t *testing.T, core coreapi.Client, apiKey string) *Handler {
 }
 
 type coreStub struct {
-	rate      *coreapi.Rate
-	rateErr   error
-	rateCalls int
-	lastBase  string
-	lastQuote string
+	rate               *coreapi.Rate
+	rateErr            error
+	rateCalls          int
+	lastBase           string
+	lastQuote          string
+	quote              *coreapi.Quote
+	quoteErr           error
+	quoteCalls         int
+	lastQuoteInput     coreapi.CreateQuoteInput
+	lastIdempotencyKey string
 }
 
 func (s *coreStub) Rate(_ context.Context, base, quote string) (*coreapi.Rate, error) {
@@ -208,20 +282,17 @@ func (s *coreStub) Rate(_ context.Context, base, quote string) (*coreapi.Rate, e
 	return s.rate, s.rateErr
 }
 
-func (*coreStub) CreateOffer(context.Context, coreapi.CreateOfferInput, string) (*coreapi.Offer, error) {
-	return nil, errors.New("unexpected CreateOffer call")
-}
-
-func (*coreStub) GetOffer(context.Context, string) (*coreapi.Offer, error) {
-	return nil, errors.New("unexpected GetOffer call")
-}
-
-func (*coreStub) CreateTransfer(context.Context, coreapi.CreateTransferInput, string) (*coreapi.Transfer, error) {
-	return nil, errors.New("unexpected CreateTransfer call")
-}
-
-func (*coreStub) GetTransfer(context.Context, string) (*coreapi.Transfer, error) {
-	return nil, errors.New("unexpected GetTransfer call")
+func (s *coreStub) CreateQuote(_ context.Context, input coreapi.CreateQuoteInput, idempotencyKey string) (*coreapi.Quote, error) {
+	s.quoteCalls++
+	s.lastQuoteInput = input
+	s.lastIdempotencyKey = idempotencyKey
+	if s.quoteErr != nil {
+		return nil, s.quoteErr
+	}
+	if s.quote == nil {
+		return nil, errors.New("unexpected CreateQuote call")
+	}
+	return s.quote, nil
 }
 
 type bearerRoundTripper struct {
@@ -237,4 +308,9 @@ func (rt bearerRoundTripper) RoundTrip(request *http.Request) (*http.Response, e
 
 func ptr[T any](value T) *T {
 	return &value
+}
+
+func decimalPtr(value string) *decimal.Decimal {
+	parsed := decimal.RequireFromString(value)
+	return &parsed
 }

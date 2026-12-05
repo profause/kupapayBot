@@ -19,17 +19,13 @@ import (
 // Paths owned by the core API contract. Keep them in one place: when the
 // upstream contract is versioned, this file is the only one that changes.
 const (
-	pathRates     = "/api/v1/fx/rates"
-	pathOffers    = "/api/v1/offers"
-	pathTransfers = "/api/v1/transfers"
+	pathRates  = "/api/v1/rates/exchange"
+	pathQuotes = "/api/v1/quotes"
 )
 
 type Client interface {
 	Rate(ctx context.Context, base, quote string) (*Rate, error)
-	CreateOffer(ctx context.Context, input CreateOfferInput, idempotencyKey string) (*Offer, error)
-	GetOffer(ctx context.Context, id string) (*Offer, error)
-	CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error)
-	GetTransfer(ctx context.Context, reference string) (*Transfer, error)
+	CreateQuote(ctx context.Context, input CreateQuoteInput, idempotencyKey string) (*Quote, error)
 }
 
 var _ Client = (*client)(nil)
@@ -79,50 +75,30 @@ func New(p ClientParams) (Client, error) {
 func (c *client) Rate(ctx context.Context, base, quote string) (*Rate, error) {
 	var rate Rate
 	err := c.do(ctx, http.MethodGet, pathRates, map[string]string{
-		"base":  strings.ToUpper(base),
-		"quote": strings.ToUpper(quote),
+		"fromCcy": strings.ToUpper(base),
+		"toCcy":   strings.ToUpper(quote),
 	}, nil, "", &rate)
 	if err != nil {
 		return nil, err
 	}
+	rate.Base = strings.ToUpper(base)
+	rate.Quote = strings.ToUpper(quote)
 	return &rate, nil
 }
 
-func (c *client) CreateOffer(ctx context.Context, input CreateOfferInput, idempotencyKey string) (*Offer, error) {
-	var offer Offer
-	if err := c.do(ctx, http.MethodPost, pathOffers, nil, input, idempotencyKey, &offer); err != nil {
+func (c *client) CreateQuote(ctx context.Context, input CreateQuoteInput, idempotencyKey string) (*Quote, error) {
+	var quote Quote
+	if err := c.do(ctx, http.MethodPost, pathQuotes, nil, input, idempotencyKey, &quote); err != nil {
 		return nil, err
 	}
-	return &offer, nil
-}
-
-func (c *client) GetOffer(ctx context.Context, id string) (*Offer, error) {
-	var offer Offer
-	if err := c.do(ctx, http.MethodGet, pathOffers+"/"+id, nil, nil, "", &offer); err != nil {
-		return nil, err
+	if !quote.Amount.IsPositive() || strings.TrimSpace(quote.Identifier) == "" {
+		return nil, errors.New("decode core api quote: required amount or identifier is missing")
 	}
-	return &offer, nil
-}
-
-func (c *client) CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error) {
-	var transfer Transfer
-	if err := c.do(ctx, http.MethodPost, pathTransfers, nil, input, idempotencyKey, &transfer); err != nil {
-		return nil, err
-	}
-	return &transfer, nil
-}
-
-func (c *client) GetTransfer(ctx context.Context, reference string) (*Transfer, error) {
-	var transfer Transfer
-	if err := c.do(ctx, http.MethodGet, pathTransfers+"/"+reference, nil, nil, "", &transfer); err != nil {
-		return nil, err
-	}
-	return &transfer, nil
+	return &quote, nil
 }
 
 // do executes one logical call. Retries are limited to transport failures and
-// gateway 5xx; a POST is only retried when it carries an idempotency key, which
-// the contract requires for every money-moving call.
+// gateway errors; POSTs are retried only when they carry an idempotency key.
 func (c *client) do(
 	ctx context.Context,
 	method, path string,
@@ -132,6 +108,7 @@ func (c *client) do(
 	out any,
 ) error {
 	attempts := c.maxRetries + 1
+	retryAllowed := method != http.MethodPost || idempotencyKey != ""
 	var lastErr error
 
 	for attempt := 0; attempt < attempts; attempt++ {
@@ -144,13 +121,13 @@ func (c *client) do(
 		resp, err := c.roundTrip(ctx, method, path, query, payload, idempotencyKey)
 		if err != nil {
 			lastErr = fmt.Errorf("%w: %v", ErrUnavailable, err)
-			if attempt < attempts-1 {
+			if retryAllowed && attempt < attempts-1 {
 				continue
 			}
 			return lastErr
 		}
 
-		if retryableStatus(resp.StatusCode) && attempt < attempts-1 {
+		if retryAllowed && retryableStatus(resp.StatusCode) && attempt < attempts-1 {
 			lastErr = fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
 			continue
 		}

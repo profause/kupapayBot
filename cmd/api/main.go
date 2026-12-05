@@ -11,7 +11,7 @@ import (
 
 // @title KupaPay WhatsApp Bot
 // @version 1.0
-// @description WhatsApp channel and conversation engine for KupaPay. It owns no financial state; rates, offers, transfers and payments come from the core API.
+// @description WhatsApp channel and conversation engine for KupaPay. Exchange-rate lookups are backed by the Core API; the bot does not initiate transfers.
 // @BasePath /
 func main() {
 	configureDecimalJSON()

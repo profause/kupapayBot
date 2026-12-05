@@ -11,17 +11,12 @@ func TestResolveButtonIsDeterministic(t *testing.T) {
 		id         string
 		wantIntent intent.Intent
 		wantDir    string
-		wantPayout string
 	}{
-		{id: btnMenuSend, wantIntent: intent.IntentStartTransfer},
 		{id: btnMenuRate, wantIntent: intent.IntentCheckRate},
-		{id: btnMenuStatus, wantIntent: intent.IntentTransferStatus},
-		{id: btnConfirm, wantIntent: intent.IntentAffirm},
-		{id: btnCancel, wantIntent: intent.IntentCancel},
+		{id: btnMenuQuote, wantIntent: intent.IntentGetQuote},
+		{id: btnMenuSupport, wantIntent: intent.IntentHumanHandoff},
 		{id: "dir:" + intent.DirectionGHToCI, wantIntent: intent.IntentProvideInfo, wantDir: intent.DirectionGHToCI},
 		{id: "dir:" + intent.DirectionCIToGH, wantIntent: intent.IntentProvideInfo, wantDir: intent.DirectionCIToGH},
-		{id: "payout:" + intent.PayoutWave, wantIntent: intent.IntentProvideInfo, wantPayout: intent.PayoutWave},
-		{id: "payout:" + intent.PayoutBankTransfer, wantIntent: intent.IntentProvideInfo, wantPayout: intent.PayoutBankTransfer},
 	}
 
 	for _, tt := range tests {
@@ -36,42 +31,53 @@ func TestResolveButtonIsDeterministic(t *testing.T) {
 			if got.Confidence != 1 {
 				t.Fatalf("confidence = %v, want 1", got.Confidence)
 			}
-			if tt.wantDir != "" && got.Entities.DirectionValue() != tt.wantDir {
+			if got.Entities.DirectionValue() != tt.wantDir {
 				t.Fatalf("direction = %q, want %q", got.Entities.DirectionValue(), tt.wantDir)
-			}
-			if tt.wantPayout != "" {
-				if got.Entities.PayoutMethod == nil || *got.Entities.PayoutMethod != tt.wantPayout {
-					t.Fatalf("payout = %v, want %q", got.Entities.PayoutMethod, tt.wantPayout)
-				}
 			}
 		})
 	}
 
-	for _, id := range []string{"", "unknown", "dir:", "payout:", "menu:other"} {
+	for _, id := range []string{"", "unknown", "dir:", "menu:other"} {
 		if got := resolveButton(id); got != nil {
 			t.Fatalf("resolveButton(%q) = %#v, want nil", id, got)
 		}
 	}
 }
 
-func TestAllowedIntentsAlwaysIncludeEscapes(t *testing.T) {
-	steps := []string{
-		StepIdle,
-		StepAwaitingDirection,
-		StepAwaitingAmount,
-		StepAwaitingPayout,
-		StepAwaitingBeneficiary,
-		StepOfferShown,
-		StepAwaitingConfirmation,
-		StepAwaitingPayment,
-		StepAwaitingReference,
-		StepProcessing,
-		StepCompleted,
-		StepFailed,
-		StepRefunded,
+func TestResolveNumberChoiceMatchesCurrentMenu(t *testing.T) {
+	tests := []struct {
+		step       string
+		text       string
+		wantIntent intent.Intent
+		wantDir    string
+	}{
+		{step: StepIdle, text: "1", wantIntent: intent.IntentCheckRate},
+		{step: StepIdle, text: " 2 ", wantIntent: intent.IntentGetQuote},
+		{step: StepIdle, text: "3", wantIntent: intent.IntentHumanHandoff},
+		{step: StepAwaitingDirection, text: "1", wantIntent: intent.IntentProvideInfo, wantDir: intent.DirectionGHToCI},
+		{step: StepAwaitingDirection, text: "2", wantIntent: intent.IntentProvideInfo, wantDir: intent.DirectionCIToGH},
+		{step: StepAwaitingQuoteDirection, text: "1", wantIntent: intent.IntentProvideInfo, wantDir: intent.DirectionGHToCI},
+		{step: StepAwaitingQuoteDirection, text: "2", wantIntent: intent.IntentProvideInfo, wantDir: intent.DirectionCIToGH},
 	}
 
-	for _, step := range steps {
+	for _, tt := range tests {
+		got := resolveNumberChoice(tt.step, tt.text)
+		if got == nil {
+			t.Fatalf("resolveNumberChoice(%q, %q) = nil", tt.step, tt.text)
+		}
+		if got.Intent != tt.wantIntent || got.Entities.DirectionValue() != tt.wantDir {
+			t.Errorf("resolveNumberChoice(%q, %q) = %#v, want intent=%q direction=%q",
+				tt.step, tt.text, got, tt.wantIntent, tt.wantDir)
+		}
+	}
+
+	if got := resolveNumberChoice(StepAwaitingDirection, "3"); got != nil {
+		t.Fatalf("resolveNumberChoice for invalid choice = %#v, want nil", got)
+	}
+}
+
+func TestAllowedIntentsAlwaysIncludeEscapes(t *testing.T) {
+	for _, step := range []string{StepIdle, StepAwaitingDirection, StepAwaitingQuoteDirection, StepAwaitingQuoteAmount} {
 		allowed := allowedIntents(step)
 		for _, escape := range intent.AlwaysAllowed() {
 			if !contains(allowed, escape) {
@@ -83,8 +89,12 @@ func TestAllowedIntentsAlwaysIncludeEscapes(t *testing.T) {
 	if !contains(allowedIntents(StepIdle), intent.IntentGreeting) {
 		t.Fatal("IDLE should accept a greeting")
 	}
-	if contains(allowedIntents(StepAwaitingConfirmation), intent.IntentGetQuote) {
-		t.Fatal("confirmation step must not accept a new quote request")
+	if !contains(allowedIntents(StepIdle), intent.IntentGetQuote) {
+		t.Fatal("IDLE should accept a quote request")
+	}
+	if contains(allowedIntents(StepIdle), intent.Intent("start_transfer")) ||
+		contains(allowedIntents(StepIdle), intent.Intent("transfer_status")) {
+		t.Fatal("IDLE must not accept unsupported transfer intents")
 	}
 }
 
@@ -105,38 +115,6 @@ func TestCorridorCurrencies(t *testing.T) {
 		if got := destinationCurrency(tt.direction); got != tt.dest {
 			t.Fatalf("destinationCurrency(%q) = %q, want %q", tt.direction, got, tt.dest)
 		}
-	}
-}
-
-func TestFindReference(t *testing.T) {
-	tests := []struct {
-		text string
-		want string
-	}{
-		{"status KPT-123 please", "KPT-123"},
-		{"kpt-123", "KPT-123"},
-		{"my reference is KP-4567", "KP-4567"},
-		{"no reference here", ""},
-		{"KPT-", ""},
-	}
-	for _, tt := range tests {
-		if got := findReference(tt.text); got != tt.want {
-			t.Fatalf("findReference(%q) = %q, want %q", tt.text, got, tt.want)
-		}
-	}
-}
-
-func TestNormalizePayout(t *testing.T) {
-	if got := normalizePayout(nil); got != "" {
-		t.Fatalf("normalizePayout(nil) = %q, want empty", got)
-	}
-	value := " wave "
-	if got := normalizePayout(&value); got != intent.PayoutWave {
-		t.Fatalf("normalizePayout(%q) = %q, want %q", value, got, intent.PayoutWave)
-	}
-	bad := "CASH"
-	if got := normalizePayout(&bad); got != "" {
-		t.Fatalf("normalizePayout(%q) = %q, want empty", bad, got)
 	}
 }
 
