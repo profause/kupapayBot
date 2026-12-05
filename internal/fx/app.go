@@ -6,6 +6,7 @@ import (
 	"github.com/profause/kupapaybot/internal/coreapi"
 	"github.com/profause/kupapaybot/internal/corewebhook"
 	"github.com/profause/kupapaybot/internal/intent"
+	"github.com/profause/kupapaybot/internal/mcpserver"
 	"github.com/profause/kupapaybot/internal/queue"
 	"github.com/profause/kupapaybot/internal/transferroute"
 	"github.com/profause/kupapaybot/internal/whatsapp"
@@ -19,6 +20,7 @@ var AppModule = fx.Module("app",
 	transferroute.Module,
 	intent.Module,
 	coreapi.Module,
+	mcpserver.Module,
 	chat.Module,
 	whatsapp.Module,
 	corewebhook.Module,

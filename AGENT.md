@@ -522,7 +522,34 @@ Postgres and Redis. Build with `railway up`, or connect the GitHub repo (`main`)
   `REDIS_TLS_ENABLED=false` on the private network and keep `LOGGER_OUTPUT=stdout`.
 - `APP_ENV=production` makes `WHATSAPP_APP_SECRET` mandatory: without it every inbound webhook is
   rejected with 403.
-- Public callbacks: Meta → `https://<domain>/webhook/v1/whatsapp`,
+- Configure `OPENWA_WEBHOOK_SECRET` to enable signed OpenWA event acknowledgements. OpenWA sends
+  raw-body HMAC-SHA256 in `X-Openwa-Signature`, plus matching `X-Openwa-Idempotency-Key` and
+  `X-Openwa-Delivery-Id` headers. The endpoint validates and acknowledges events only; it does not
+  enqueue chatbot replies.
+- Public callbacks: Meta → `https://<domain>/webhook/v1/whatsapp`, OpenWA →
+  `https://<domain>/webhook/v1/openwa`,
   core API → `https://<domain>/webhook/v1/core/transfers/status`.
+- The remote MCP endpoint is `https://<domain>/api/v1/mcp`. Set `MCP_API_KEY`; without it the
+  endpoint returns 503. Requests must include `Authorization: Bearer <MCP_API_KEY>`. It currently
+  exposes the read-only `get_exchange_rate` tool, which calls the Core API and accepts only `GHS`
+  ↔ `XOF`.
+- Configure OpenCode with the same key in its environment, for example:
+  Set `KUPAPAYBOT_MCP_API_KEY` to the same secret value as `MCP_API_KEY`, then use:
+  ```json
+  {
+    "mcp": {
+      "servers": {
+        "kupapaybot": {
+          "type": "remote",
+          "url": "https://<domain>/api/v1/mcp",
+          "oauth": false,
+          "headers": {
+            "Authorization": "Bearer {env:KUPAPAYBOT_MCP_API_KEY}"
+          }
+        }
+      }
+    }
+  }
+  ```
 - Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`; Fx handles SIGTERM, but Railway drains for 0s by
   default.

@@ -21,9 +21,8 @@ const (
 )
 
 // Config holds all configuration for the bot. The bot owns no financial state:
-// it is a WhatsApp channel + conversation engine in front of the core KupaPay
-// API, so the only provider sections here are WhatsApp, the core API and the
-// intent model.
+// it is a WhatsApp channel + conversation engine and tool server in front of
+// the core KupaPay API.
 type Config struct {
 	App       AppConfig
 	Database  DatabaseConfig
@@ -33,6 +32,8 @@ type Config struct {
 	CORS      CORSConfig
 	RateLimit RateLimitConfig
 	WhatsApp  WhatsAppConfig
+	OpenWA    OpenWAConfig
+	MCP       MCPConfig
 	CoreAPI   CoreAPIConfig `mapstructure:"coreapi"`
 	AI        AIConfig
 	Bot       BotConfig
@@ -206,6 +207,16 @@ func (c *WhatsAppConfig) Enabled() bool {
 	return strings.TrimSpace(c.AccessToken) != "" && strings.TrimSpace(c.PhoneNumberID) != ""
 }
 
+// OpenWAConfig configures webhook verification for OpenWA event deliveries.
+type OpenWAConfig struct {
+	WebhookSecret string
+}
+
+// MCPConfig configures access to the remote MCP tools endpoint.
+type MCPConfig struct {
+	APIKey string
+}
+
 // CoreAPIConfig points at the separate KupaPay API that owns fx, offers,
 // transfers, payments and the ledger.
 type CoreAPIConfig struct {
@@ -349,6 +360,12 @@ func (s *service) Load() error {
 		{"whatsapp.sendtimeout", "WHATSAPP_SEND_TIMEOUT", ""},
 		{"whatsapp.statustemplate", "WHATSAPP_STATUS_TEMPLATE", ""},
 		{"whatsapp.templatelanguage", "WHATSAPP_TEMPLATE_LANGUAGE", ""},
+
+		// OpenWA
+		{"openwa.webhooksecret", "OPENWA_WEBHOOK_SECRET", ""},
+
+		// MCP
+		{"mcp.apikey", "MCP_API_KEY", ""},
 
 		// core api
 		{"coreapi.baseurl", "CORE_API_BASE_URL", ""},
@@ -496,6 +513,10 @@ func (s *service) setDefaults(v *viper.Viper) {
 	v.SetDefault("whatsapp.sendtimeout", 10)
 	v.SetDefault("whatsapp.statustemplate", "")
 	v.SetDefault("whatsapp.templatelanguage", "en")
+
+	v.SetDefault("openwa.webhooksecret", "")
+
+	v.SetDefault("mcp.apikey", "")
 
 	v.SetDefault("coreapi.baseurl", "http://localhost:3001")
 	v.SetDefault("coreapi.apikey", "")

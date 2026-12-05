@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/profause/kupapaybot/internal/corewebhook"
+	"github.com/profause/kupapaybot/internal/mcpserver"
 	"github.com/profause/kupapaybot/internal/whatsapp"
 	"github.com/profause/kupapaybot/pkg/apiresponse"
 	"github.com/profause/kupapaybot/pkg/config"
@@ -24,6 +25,7 @@ func registerRoutes(
 	log *logger.Logger,
 	rateLimiter *ratelimit.Middleware,
 	waHandler *whatsapp.Handler,
+	mcpHandler *mcpserver.Handler,
 	coreHandler *corewebhook.Handler,
 ) *fiber.App {
 	app := fiber.New(fiber.Config{
@@ -57,6 +59,7 @@ func registerRoutes(
 
 	mountables := []routing.Mountable{
 		waHandler,
+		mcpHandler,
 		coreHandler,
 	}
 	for _, m := range mountables {

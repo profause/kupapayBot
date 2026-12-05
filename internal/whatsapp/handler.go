@@ -1,6 +1,7 @@
 package whatsapp
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"encoding/json"
 	"strings"
@@ -55,6 +56,65 @@ func (h *Handler) Mount(s *routing.Surfaces) {
 	g := s.Webhooks.Group("/whatsapp")
 	g.Get("", h.Verify)
 	g.Post("", h.Receive)
+	s.Webhooks.Post("/openwa", h.ReceiveOpenWA)
+}
+
+type openWAEvent struct {
+	Event          string          `json:"event"`
+	IdempotencyKey string          `json:"idempotencyKey"`
+	DeliveryID     string          `json:"deliveryId"`
+	Data           json.RawMessage `json:"data"`
+}
+
+// ReceiveOpenWA verifies and acknowledges OpenWA event deliveries. This
+// endpoint is intentionally separate from the Meta webhook and does not feed
+// events into the bot's conversation pipeline.
+// @Summary Receive OpenWA webhook
+// @Tags WhatsApp
+// @Param X-Openwa-Idempotency-Key header string true "Event idempotency key"
+// @Param X-Openwa-Signature header string true "HMAC-SHA256 of the raw body"
+// @Param X-Openwa-Delivery-Id header string true "Delivery identifier"
+// @Success 200 {string} string "EVENT_RECEIVED"
+// @Failure 400 {string} string "invalid payload or headers"
+// @Failure 403 {string} string "invalid signature"
+// @Failure 503 {string} string "webhook disabled"
+// @Router /webhook/v1/openwa [post]
+func (h *Handler) ReceiveOpenWA(c fiber.Ctx) error {
+	secret := strings.TrimSpace(h.config.OpenWA.WebhookSecret)
+	if secret == "" {
+		h.log.Warnw("openwa webhook received but OPENWA_WEBHOOK_SECRET is empty")
+		return c.Status(fiber.StatusServiceUnavailable).SendString("webhook disabled")
+	}
+
+	idempotencyKey := strings.TrimSpace(c.Get("X-Openwa-Idempotency-Key"))
+	signature := c.Get("X-Openwa-Signature")
+	deliveryID := strings.TrimSpace(c.Get("X-Openwa-Delivery-Id"))
+	if idempotencyKey == "" || strings.TrimSpace(signature) == "" || deliveryID == "" {
+		return c.Status(fiber.StatusBadRequest).SendString("missing required headers")
+	}
+
+	body := c.Body()
+	if !VerifyOpenWASignature(secret, body, signature) {
+		h.log.Warnw("openwa webhook signature rejected")
+		return c.Status(fiber.StatusForbidden).SendString("invalid signature")
+	}
+
+	var event openWAEvent
+	if err := json.Unmarshal(body, &event); err != nil {
+		h.log.Warnw("failed to decode openwa webhook", "error", err)
+		return c.Status(fiber.StatusBadRequest).SendString("invalid payload")
+	}
+	data := bytes.TrimSpace(event.Data)
+	if strings.TrimSpace(event.Event) == "" || len(data) == 0 || data[0] != '{' ||
+		event.IdempotencyKey != idempotencyKey || event.DeliveryID != deliveryID {
+		return c.Status(fiber.StatusBadRequest).SendString("invalid payload or headers")
+	}
+
+	h.log.Infow("openwa webhook acknowledged",
+		"event", event.Event,
+		"delivery_id", deliveryID,
+	)
+	return c.Status(fiber.StatusOK).SendString("EVENT_RECEIVED")
 }
 
 // Verify answers Meta's subscription handshake.
