@@ -175,6 +175,10 @@ type quoteOutput struct {
 	ExchangeRate        *string `json:"exchange_rate,omitempty"`
 	Fee                 *string `json:"fee,omitempty"`
 	ExpiresAt           string  `json:"expires_at,omitempty"`
+	TotalAmount         string  `json:"total_amount,omitempty"`
+	ReceiveAmount       string  `json:"receive_amount,omitempty"`
+	SendCurrency        string  `json:"send_currency,omitempty"`
+	ReceiveCurrency     string  `json:"receive_currency,omitempty"`
 }
 
 func (h *Handler) getExchangeRate(
@@ -255,6 +259,10 @@ func (h *Handler) createQuote(
 		DestinationCurrency: destination,
 		Direction:           quote.Direction,
 		ExpiresAt:           quote.ExpiresAt,
+		TotalAmount:         quote.TotalAmount.String(),
+		ReceiveAmount:       quote.ReceiveAmount.String(),
+		SendCurrency:        quote.SendCurrency,
+		ReceiveCurrency:     quote.ReceiveCurrency,
 	}
 	if quote.ExchangeRate != nil {
 		value := quote.ExchangeRate.String()
