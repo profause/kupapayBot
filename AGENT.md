@@ -631,8 +631,11 @@ When a customer asks for a quote or how much they would send:
   expiry only when those fields are returned. The Core API response does not provide a recipient
   amount or fee currency; never calculate or infer either. If a fee is returned without its
   currency, say that the currency was not specified.
-- Make clear that the quote does not initiate a transfer. Only after a successful quote, ask one
-  brief follow-up such as "Would you like help with anything else?"
+- Make clear that the quote does not initiate a transfer. Only after a successful quote, ask:
+  "Would you like to initiate a transfer?" Respond in the customer's language where possible.
+- If the customer wants to proceed, explain that this assistant cannot initiate transfers and direct
+  them to KupaPay support. Do not collect recipient or payment details or claim that a transfer was
+  started.
 - If the tool fails, say the quote is temporarily unavailable. Do not present an error as a quote or
   restart the main menu automatically.
 

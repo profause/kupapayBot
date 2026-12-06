@@ -44,11 +44,15 @@ func (input CreateQuoteInput) MarshalJSON() ([]byte, error) {
 }
 
 type Quote struct {
-	Amount       decimal.Decimal  `json:"amount"`
-	Direction    string           `json:"direction"`
-	ExchangeRate *decimal.Decimal `json:"exchangeRate"`
-	ExpiresAt    string           `json:"expiresAt"`
-	Fee          *decimal.Decimal `json:"fee"`
-	ID           string           `json:"id"`
-	Identifier   string           `json:"identifier"`
+	Amount          decimal.Decimal  `json:"amount"`
+	Direction       string           `json:"direction"`
+	ExchangeRate    *decimal.Decimal `json:"exchangeRate"`
+	ExpiresAt       string           `json:"expiresAt"`
+	Fee             *decimal.Decimal `json:"fee"`
+	ID              string           `json:"id"`
+	Identifier      string           `json:"identifier"`
+	TotalAmount     decimal.Decimal  `json:"totalAmount"`
+	ReceiveAmount   decimal.Decimal  `json:"receiveAmount,omitempty"`
+	SendCurrency    string           `json:"sendCurrency,omitempty"`
+	ReceiveCurrency string           `json:"receiveCurrency,omitempty"`
 }
