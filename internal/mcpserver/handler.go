@@ -166,7 +166,6 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 	streamable := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return h.server },
 		&mcp.StreamableHTTPOptions{
-			Stateless:    true,
 			JSONResponse: true,
 		},
 	)

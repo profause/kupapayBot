@@ -530,9 +530,10 @@ Postgres and Redis. Build with `railway up`, or connect the GitHub repo (`main`)
   `https://<domain>/webhook/v1/openwa`,
   core API → `https://<domain>/webhook/v1/core/transfers/status`.
 - The remote MCP endpoint is `https://<domain>/api/v1/mcp`. Set `MCP_API_KEY`; without it the
-  endpoint returns 503. Requests must include `Authorization: Bearer <MCP_API_KEY>`. It currently
-  exposes the read-only `get_exchange_rate` tool, which calls the Core API and accepts only `GHS`
-  ↔ `XOF`.
+  endpoint returns 503. Requests must include `Authorization: Bearer <MCP_API_KEY>`. It uses
+  stateful Streamable HTTP (including the optional SSE stream) for compatibility with MCP clients.
+  Tools are `get_exchange_rate`, `create_quote`, `list_transfers`, `create_transfer`, and
+  `get_payment_instructions`; financial operations are validated against the Core API.
 - Configure OpenCode with the same key in its environment, for example:
   Set `KUPAPAYBOT_MCP_API_KEY` to the same secret value as `MCP_API_KEY`, then use:
   ```json

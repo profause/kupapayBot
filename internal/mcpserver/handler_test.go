@@ -70,7 +70,6 @@ func TestMCPExchangeRateTool(t *testing.T) {
 		HTTPClient: &http.Client{
 			Transport: bearerRoundTripper{apiKey: "test-api-key"},
 		},
-		DisableStandaloneSSE: true,
 	}
 	session, err := client.Connect(context.Background(), transport, nil)
 	if err != nil {
