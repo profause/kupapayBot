@@ -59,6 +59,13 @@ func TestMCPExchangeRateTool(t *testing.T) {
 			Method:       "MTN Mobile Money",
 			ProviderName: "MTN Ghana",
 		},
+		paymentMethods: []coreapi.PaymentMethod{{
+			ID:         "method-1",
+			Alias:      "MTN",
+			Name:       "MTN Mobile Money",
+			Type:       "MOBILEMONEY",
+			ProviderID: "provider-1",
+		}},
 	}
 	handler := newTestHandler(t, core, "test-api-key")
 	server := httptest.NewServer(handler)
@@ -81,17 +88,37 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() error = %v", err)
 	}
-	if len(tools.Tools) != 5 {
-		t.Fatalf("tool count = %d, want exchange-rate, quote, and transfer tools", len(tools.Tools))
+	if len(tools.Tools) != 6 {
+		t.Fatalf("tool count = %d, want exchange-rate, payment-method, quote, and transfer tools", len(tools.Tools))
 	}
 	foundTools := make(map[string]bool)
 	for _, tool := range tools.Tools {
 		foundTools[tool.Name] = true
 	}
-	for _, name := range []string{"get_exchange_rate", "create_quote", "list_transfers", "create_transfer", "get_payment_instructions"} {
+	for _, name := range []string{"get_exchange_rate", "list_payment_methods", "create_quote", "list_transfers", "create_transfer", "get_payment_instructions"} {
 		if !foundTools[name] {
 			t.Fatalf("tools = %#v, missing %s", tools.Tools, name)
 		}
+	}
+
+	paymentMethodsResult, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "list_payment_methods",
+		Arguments: map[string]any{},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(list_payment_methods) error = %v", err)
+	}
+	if paymentMethodsResult.IsError {
+		t.Fatalf("CallTool(list_payment_methods) returned tool error: %v", paymentMethodsResult.GetError())
+	}
+	paymentMethodsOutput, ok := paymentMethodsResult.StructuredContent.([]any)
+	if !ok || len(paymentMethodsOutput) != 1 {
+		t.Fatalf("list_payment_methods output = %#v, want one method", paymentMethodsResult.StructuredContent)
+	}
+	paymentMethod, ok := paymentMethodsOutput[0].(map[string]any)
+	if !ok || paymentMethod["id"] != "method-1" || paymentMethod["alias"] != "MTN" ||
+		paymentMethod["name"] != "MTN Mobile Money" || paymentMethod["type"] != "MOBILEMONEY" {
+		t.Fatalf("list_payment_methods output = %#v", paymentMethodsResult.StructuredContent)
 	}
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -441,6 +468,8 @@ type coreStub struct {
 	instructionsErr            error
 	instructionCalls           int
 	lastInstructionInput       coreapi.PaymentInstructionsInput
+	paymentMethods             []coreapi.PaymentMethod
+	paymentMethodsErr          error
 }
 
 func (s *coreStub) Rate(_ context.Context, base, quote string) (*coreapi.Rate, error) {
@@ -486,6 +515,13 @@ func (s *coreStub) ListTransfers(context.Context) ([]coreapi.Transfer, error) {
 		return nil, s.transfersErr
 	}
 	return s.transfers, nil
+}
+
+func (s *coreStub) ListPaymentMethods(context.Context) ([]coreapi.PaymentMethod, error) {
+	if s.paymentMethodsErr != nil {
+		return nil, s.paymentMethodsErr
+	}
+	return s.paymentMethods, nil
 }
 
 func (s *coreStub) GetPaymentInstructions(_ context.Context, input coreapi.PaymentInstructionsInput) (*coreapi.PaymentInstructions, error) {

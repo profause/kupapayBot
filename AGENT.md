@@ -532,8 +532,9 @@ Postgres and Redis. Build with `railway up`, or connect the GitHub repo (`main`)
 - The remote MCP endpoint is `https://<domain>/api/v1/mcp`. Set `MCP_API_KEY`; without it the
   endpoint returns 503. Requests must include `Authorization: Bearer <MCP_API_KEY>`. It uses
   stateful Streamable HTTP (including the optional SSE stream) for compatibility with MCP clients.
-  Tools are `get_exchange_rate`, `create_quote`, `list_transfers`, `create_transfer`, and
-  `get_payment_instructions`; financial operations are validated against the Core API.
+  Tools are `get_exchange_rate`, `list_payment_methods`, `create_quote`, `list_transfers`,
+  `create_transfer`, and `get_payment_instructions`; financial operations are validated against
+  the Core API.
 - Configure OpenCode with the same key in its environment, for example:
   Set `KUPAPAYBOT_MCP_API_KEY` to the same secret value as `MCP_API_KEY`, then use:
   ```json
@@ -617,8 +618,10 @@ When a customer wants to send money:
 - After presenting the quote, ask whether the customer would like to initiate a transfer. If yes,
   collect the sender's full name, beneficiary's full name, beneficiary's address, payout account or
   phone number, and preferred payment method. Ask one question at a time.
-- Do not claim a payment method is available unless the backend accepts it and returns matching
-  payment instructions.
+- Before asking the customer to choose a payment method, call `list_payment_methods` and present
+  only the returned methods in a numbered menu. Use the selected method's exact alias or name. The
+  list is not direction-specific; do not promise a method works for the transfer until the Core API
+  confirms it.
 - Before calling `create_transfer`, show a concise summary using the quote and details the customer
   provided. Ask for explicit confirmation of that complete summary. A prior "yes" to whether they
   want to initiate a transfer is not confirmation of the completed transfer details.
@@ -747,6 +750,9 @@ The KupaPayBot MCP server currently exposes these tools:
 - `get_exchange_rate(base, quote)`: retrieves current buy, mid, sell, and cross rates from the Core
   API. `base` and `quote` must be `GHS` or `XOF`, and the supported pairs are `GHS`/`XOF` and
   `XOF`/`GHS`.
+- `list_payment_methods()`: retrieves the simplified payment-method list from the Core API. Present
+  only returned methods as options and use the exact alias or name later. The list is not
+  direction-specific and does not guarantee that a method works for a particular transfer.
 - `create_quote(amount, source_currency, destination_currency, identifier)`: requests a quote from
   the Core API. The amount must be a positive decimal string; supported pairs are `GHS`/`XOF` and
   `XOF`/`GHS`. Use the current WhatsApp sender ID (`wa_id`) from trusted conversation metadata as
@@ -768,10 +774,10 @@ The KupaPayBot MCP server currently exposes these tools:
   identifier. Use only the current customer's trusted `wa_id`; never request or use another
   customer's identifier. Match a requested transaction by its exact reference.
 
-Use `get_exchange_rate` for current rate requests, `create_quote` for quotes, `create_transfer` only
-after explicit confirmation, `get_payment_instructions` after transfer creation, and
-`list_transfers` for the current customer's transfer status. Do not call tools for unrelated
-requests.
+Use `get_exchange_rate` for current rate requests, `list_payment_methods` before offering payment
+methods, `create_quote` for quotes, `create_transfer` only after explicit confirmation,
+`get_payment_instructions` after transfer creation, and `list_transfers` for the current customer's
+transfer status. Do not call tools for unrelated requests.
 
 Support escalation is not currently exposed as an MCP tool. Never pretend that a missing tool was
 called or that an unavailable operation succeeded.

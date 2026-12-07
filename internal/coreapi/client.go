@@ -23,7 +23,7 @@ const (
 	pathQuotes             = "/api/v1/quotes"
 	pathTransfers          = "/api/v1/payment/transfers"
 	pathPaymentInstruction = "/api/v1/payment/instruction"
-	pathPaymentMethod      = "/api/v1/payment/methods"
+	pathPaymentMethod      = "/api/v1/payment/methods/sm"
 )
 
 type Client interface {
@@ -31,6 +31,7 @@ type Client interface {
 	CreateQuote(ctx context.Context, input CreateQuoteInput, idempotencyKey string) (*Quote, error)
 	CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error)
 	ListTransfers(ctx context.Context) ([]Transfer, error)
+	ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error)
 	GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error)
 }
 
@@ -141,6 +142,14 @@ func (c *client) ListTransfers(ctx context.Context) ([]Transfer, error) {
 		return nil, err
 	}
 	return transfers, nil
+}
+
+func (c *client) ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error) {
+	var methods []PaymentMethod
+	if err := c.do(ctx, http.MethodGet, pathPaymentMethod, nil, nil, "", &methods); err != nil {
+		return nil, err
+	}
+	return methods, nil
 }
 
 func (c *client) GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error) {

@@ -131,6 +131,15 @@ type PaymentInstructionsInput struct {
 	Method    string `json:"method"`
 }
 
+type PaymentMethod struct {
+	Alias           string `json:"alias"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	ProviderID      string `json:"providerId"`
+	ReferenceFormat string `json:"referenceFormat"`
+	Type            string `json:"type"`
+}
+
 type PaymentInstructions struct {
 	Account         string `json:"account"`
 	Alias           string `json:"alias"`

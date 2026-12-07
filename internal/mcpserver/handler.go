@@ -81,6 +81,16 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 		},
 	}, h.getExchangeRate)
 	mcp.AddTool(h.server, &mcp.Tool{
+		Name:        "list_payment_methods",
+		Title:       "List KupaPay payment methods",
+		Description: "Fetch the simplified payment-method list from KupaPay. Return only methods supplied by the Core API. The list is not direction-specific; do not promise a method works for a transfer direction until the Core API confirms it.",
+		InputSchema: map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{},
+			"additionalProperties": false,
+		},
+	}, h.listPaymentMethods)
+	mcp.AddTool(h.server, &mcp.Tool{
 		Name:        "create_quote",
 		Title:       "Create a KupaPay exchange quote",
 		Description: "Request a KupaPay quote for GHS/XOF or XOF/GHS. This creates a quote only; it does not initiate a transfer. Use the current WhatsApp sender ID as identifier. Return only the quote fields supplied by KupaPay; do not calculate a recipient amount or infer a fee currency.",
@@ -337,6 +347,20 @@ func (h *Handler) getExchangeRate(
 	}
 	h.log.Infow("MCP exchange rate returned", "base", result.Base, "quote", result.Quote)
 	return nil, result, nil
+}
+
+func (h *Handler) listPaymentMethods(
+	ctx context.Context,
+	_ *mcp.CallToolRequest,
+	_ struct{},
+) (*mcp.CallToolResult, []coreapi.PaymentMethod, error) {
+	methods, err := h.core.ListPaymentMethods(ctx)
+	if err != nil {
+		h.log.Errorw("MCP payment method list failed", "error", err)
+		return nil, nil, errors.New("payment methods are temporarily unavailable")
+	}
+	h.log.Infow("MCP payment methods returned", "count", len(methods))
+	return nil, methods, nil
 }
 
 func (h *Handler) createQuote(

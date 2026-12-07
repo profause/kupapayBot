@@ -241,6 +241,31 @@ func TestListTransfersUsesPaymentTransfersEndpoint(t *testing.T) {
 	}
 }
 
+func TestListPaymentMethodsUsesSimplifiedEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/payment/methods/sm" {
+			t.Errorf("request = %s %s, want GET /api/v1/payment/methods/sm", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("X-API-Key") != "test-api-key" {
+			t.Errorf("X-API-Key = %q, want test-api-key", r.Header.Get("X-API-Key"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":true,"data":[{"id":"method-1","alias":"MTN","name":"MTN Mobile Money","providerId":"provider-1","referenceFormat":"KP-{id}","type":"MOBILEMONEY"}]}`))
+	}))
+	defer server.Close()
+
+	methods, err := testClient(t, server).ListPaymentMethods(context.Background())
+	if err != nil {
+		t.Fatalf("ListPaymentMethods() error = %v", err)
+	}
+	if len(methods) != 1 || methods[0].ID != "method-1" ||
+		methods[0].Alias != "MTN" || methods[0].Name != "MTN Mobile Money" ||
+		methods[0].ProviderID != "provider-1" ||
+		methods[0].ReferenceFormat != "KP-{id}" || methods[0].Type != "MOBILEMONEY" {
+		t.Errorf("payment methods = %#v", methods)
+	}
+}
+
 func TestGetPaymentInstructionsUsesDocumentedRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/payment/instruction" {
