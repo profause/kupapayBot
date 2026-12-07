@@ -9,6 +9,10 @@ import (
 // 5xx. The bot surfaces a generic "try again" reply; it never fabricates data.
 var ErrUnavailable = errors.New("core api unavailable")
 
+// ErrTransferNotEligibleForPaymentInstructions means the transfer does not match
+// the requested customer, reference, direction, method, or eligible status.
+var ErrTransferNotEligibleForPaymentInstructions = errors.New("transfer is not eligible for payment instructions")
+
 // APIError is a non-2xx response from the core API.
 type APIError struct {
 	StatusCode int

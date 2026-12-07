@@ -3,6 +3,7 @@ package coreapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -221,26 +222,6 @@ func TestCreateTransferUsesDocumentedRequestAndIdempotencyKey(t *testing.T) {
 	}
 }
 
-func TestListTransfersUsesPaymentTransfersEndpoint(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/payment/transfers" {
-			t.Errorf("request = %s %s, want GET /api/v1/payment/transfers", r.Method, r.URL.Path)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":true,"data":[{"id":"transfer-1","identifier":"233500000001","reference":"KP-reference","amount":3000,"direction":"GHS_XOF","status":"DRAFT"}]}`))
-	}))
-	defer server.Close()
-
-	transfers, err := testClient(t, server).ListTransfers(context.Background())
-	if err != nil {
-		t.Fatalf("ListTransfers() error = %v", err)
-	}
-	if len(transfers) != 1 || transfers[0].ID != "transfer-1" ||
-		transfers[0].Identifier != "233500000001" || transfers[0].Amount.String() != "3000" {
-		t.Errorf("transfers = %#v", transfers)
-	}
-}
-
 func TestListPaymentMethodsUsesSimplifiedEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/payment/methods/sm" {
@@ -267,31 +248,109 @@ func TestListPaymentMethodsUsesSimplifiedEndpoint(t *testing.T) {
 }
 
 func TestGetPaymentInstructionsUsesDocumentedRequest(t *testing.T) {
+	requests := make([]string, 0, 2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/payment/instruction" {
-			t.Errorf("request = %s %s, want POST /api/v1/payment/instruction", r.Method, r.URL.Path)
+		if r.Header.Get("X-API-Key") != "test-api-key" {
+			t.Errorf("X-API-Key = %q, want test-api-key", r.Header.Get("X-API-Key"))
 		}
-		var body map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request body: %v", err)
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/api/v1/payment/transfers":
+			if r.Method != http.MethodGet {
+				t.Errorf("request = %s %s, want GET /api/v1/payment/transfers", r.Method, r.URL.Path)
+			}
+			_, _ = w.Write([]byte(`{"status":true,"data":[{"id":"other","identifier":"233500000002","reference":"KP-other","direction":"GHS_XOF","status":"DRAFT","beneficiary":{"paymentMethod":"MTN"}},{"id":"transfer-1","identifier":"233500000001","reference":"KP-reference","direction":"GHS_XOF","status":"DRAFT","beneficiary":{"paymentMethod":"MTN"}}]}`))
+		case "/api/v1/payment/instruction":
+			if r.Method != http.MethodPost {
+				t.Errorf("request = %s %s, want POST /api/v1/payment/instruction", r.Method, r.URL.Path)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode request body: %v", err)
+			}
+			if body["direction"] != "GHS_XOF" || body["method"] != "MTN" || len(body) != 2 {
+				t.Errorf("request body = %#v, want only direction GHS_XOF and method MTN", body)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":true,"data":{"account":"0244000000","alias":"MTN","currency":"GHS","direction":"GHS_XOF","method":"MTN Mobile Money","providerName":"MTN Ghana","referenceFormat":"KP-{id}","type":"MOBILEMONEY"}}`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
-		if body["direction"] != "GHS_XOF" || body["method"] != "MTN" {
-			t.Errorf("request body = %#v, want GHS_XOF/MTN", body)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":true,"data":{"account":"0244000000","alias":"MTN","currency":"GHS","direction":"GHS_XOF","method":"MTN Mobile Money","providerName":"MTN Ghana","referenceFormat":"KP-{id}","type":"MOBILEMONEY"}}`))
 	}))
 	defer server.Close()
 
 	instructions, err := testClient(t, server).GetPaymentInstructions(context.Background(), PaymentInstructionsInput{
-		Direction: "GHS_XOF",
-		Method:    "MTN",
+		Direction:         "GHS_XOF",
+		Method:            "MTN",
+		Identifier:        "233500000001",
+		TransferReference: "KP-reference",
 	})
 	if err != nil {
 		t.Fatalf("GetPaymentInstructions() error = %v", err)
 	}
+	if len(requests) != 2 || requests[0] != "GET /api/v1/payment/transfers" ||
+		requests[1] != "POST /api/v1/payment/instruction" {
+		t.Errorf("requests = %v, want transfer verification before payment instructions", requests)
+	}
 	if instructions.Account != "0244000000" || instructions.Method != "MTN Mobile Money" ||
 		instructions.ProviderName != "MTN Ghana" || instructions.ReferenceFormat != "KP-{id}" {
 		t.Errorf("instructions = %#v", instructions)
+	}
+}
+
+func TestGetPaymentInstructionsRejectsIneligibleTransfers(t *testing.T) {
+	tests := []struct {
+		name     string
+		transfer string
+	}{
+		{
+			name:     "different customer",
+			transfer: `{"identifier":"233500000002","reference":"KP-reference","direction":"GHS_XOF","status":"DRAFT","beneficiary":{"paymentMethod":"MTN"}}`,
+		},
+		{
+			name:     "different reference",
+			transfer: `{"identifier":"233500000001","reference":"KP-other","direction":"GHS_XOF","status":"DRAFT","beneficiary":{"paymentMethod":"MTN"}}`,
+		},
+		{
+			name:     "different direction",
+			transfer: `{"identifier":"233500000001","reference":"KP-reference","direction":"XOF_GHS","status":"DRAFT","beneficiary":{"paymentMethod":"MTN"}}`,
+		},
+		{
+			name:     "ineligible status",
+			transfer: `{"identifier":"233500000001","reference":"KP-reference","direction":"GHS_XOF","status":"PAID","beneficiary":{"paymentMethod":"MTN"}}`,
+		},
+		{
+			name:     "different payment method",
+			transfer: `{"identifier":"233500000001","reference":"KP-reference","direction":"GHS_XOF","status":"DRAFT","beneficiary":{"paymentMethod":"WAVE"}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			instructionRequests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/payment/transfers" {
+					_, _ = w.Write([]byte(`{"status":true,"data":[` + tt.transfer + `]}`))
+					return
+				}
+				if r.URL.Path == "/api/v1/payment/instruction" {
+					instructionRequests++
+				}
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			}))
+			defer server.Close()
+
+			_, err := testClient(t, server).GetPaymentInstructions(context.Background(), PaymentInstructionsInput{
+				Direction:         "GHS_XOF",
+				Method:            "MTN",
+				Identifier:        "233500000001",
+				TransferReference: "KP-reference",
+			})
+			if !errors.Is(err, ErrTransferNotEligibleForPaymentInstructions) {
+				t.Errorf("GetPaymentInstructions() error = %v, want transfer eligibility error", err)
+			}
+			if instructionRequests != 0 {
+				t.Errorf("payment instruction requests = %d, want none", instructionRequests)
+			}
+		})
 	}
 }

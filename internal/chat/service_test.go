@@ -82,10 +82,6 @@ func (*coreStub) CreateTransfer(context.Context, coreapi.CreateTransferInput, st
 	return nil, errors.New("unexpected CreateTransfer call")
 }
 
-func (*coreStub) ListTransfers(context.Context) ([]coreapi.Transfer, error) {
-	return nil, errors.New("unexpected ListTransfers call")
-}
-
 func (*coreStub) ListPaymentMethods(context.Context) ([]coreapi.PaymentMethod, error) {
 	return nil, errors.New("unexpected ListPaymentMethods call")
 }

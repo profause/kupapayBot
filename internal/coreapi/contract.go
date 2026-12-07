@@ -127,8 +127,10 @@ type Transfer struct {
 }
 
 type PaymentInstructionsInput struct {
-	Direction string `json:"direction"`
-	Method    string `json:"method"`
+	Direction         string `json:"direction"`
+	Method            string `json:"method"`
+	Identifier        string `json:"-"`
+	TransferReference string `json:"-"`
 }
 
 type PaymentMethod struct {

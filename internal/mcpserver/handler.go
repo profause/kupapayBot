@@ -121,22 +121,6 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 		},
 	}, h.createQuote)
 	mcp.AddTool(h.server, &mcp.Tool{
-		Name:        "list_transfers",
-		Title:       "List the current customer's KupaPay transfers",
-		Description: "Retrieve transfers and return only records whose identifier exactly matches the current WhatsApp sender ID (wa_id). Never use another customer's identifier.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"identifier": map[string]any{
-					"type":        "string",
-					"description": "Current WhatsApp sender ID (wa_id) from trusted conversation metadata.",
-				},
-			},
-			"required":             []string{"identifier"},
-			"additionalProperties": false,
-		},
-	}, h.listTransfers)
-	mcp.AddTool(h.server, &mcp.Tool{
 		Name:        "create_transfer",
 		Title:       "Create a KupaPay transfer",
 		Description: "Create a transfer only after the customer explicitly confirms the complete transfer summary. A transfer starts in DRAFT. The server generates a stable reference and idempotency key. Use the current WhatsApp sender ID as identifier. Never set confirmed=true based on implied consent or before showing the final summary.",
@@ -244,23 +228,6 @@ type quoteOutput struct {
 	ReceiveAmount       *string `json:"receive_amount,omitempty"`
 	SendCurrency        string  `json:"send_currency,omitempty"`
 	ReceiveCurrency     string  `json:"receive_currency,omitempty"`
-}
-
-type listTransfersInput struct {
-	Identifier string `json:"identifier" jsonschema:"current WhatsApp sender ID from trusted conversation metadata"`
-}
-
-type transferSummary struct {
-	ID              string  `json:"id,omitempty"`
-	Reference       string  `json:"reference,omitempty"`
-	Amount          string  `json:"amount,omitempty"`
-	Direction       string  `json:"direction,omitempty"`
-	Status          string  `json:"status,omitempty"`
-	CreatedAt       string  `json:"created_at,omitempty"`
-	UpdatedAt       string  `json:"updated_at,omitempty"`
-	QuoteID         string  `json:"quote_id,omitempty"`
-	ReceiveAmount   *string `json:"receive_amount,omitempty"`
-	ReceiveCurrency string  `json:"receive_currency,omitempty"`
 }
 
 type transferPartyInput struct {
@@ -428,51 +395,6 @@ func (h *Handler) createQuote(
 	return nil, result, nil
 }
 
-func (h *Handler) listTransfers(
-	ctx context.Context,
-	_ *mcp.CallToolRequest,
-	input listTransfersInput,
-) (*mcp.CallToolResult, []transferSummary, error) {
-	identifier := strings.TrimSpace(input.Identifier)
-	if identifier == "" {
-		return nil, nil, errors.New("identifier is required")
-	}
-
-	transfers, err := h.core.ListTransfers(ctx)
-	if err != nil {
-		h.log.Errorw("MCP transfer list failed", "error", err)
-		return nil, nil, errors.New("transfers are temporarily unavailable")
-	}
-	result := make([]transferSummary, 0)
-	for _, transfer := range transfers {
-		if transfer.Identifier != identifier {
-			continue
-		}
-		entry := transferSummary{
-			ID:        transfer.ID,
-			Reference: transfer.Reference,
-			Direction: transfer.Direction,
-			Status:    transfer.Status,
-			CreatedAt: transfer.CreatedAt,
-			UpdatedAt: transfer.UpdatedAt,
-		}
-		if transfer.Amount.IsPositive() {
-			entry.Amount = transfer.Amount.String()
-		}
-		if transfer.Quote != nil {
-			entry.QuoteID = transfer.Quote.ID
-			if transfer.Quote.ReceiveAmount != nil && transfer.Quote.ReceiveAmount.IsPositive() {
-				amount := transfer.Quote.ReceiveAmount.String()
-				entry.ReceiveAmount = &amount
-			}
-			entry.ReceiveCurrency = transfer.Quote.ReceiveCurrency
-		}
-		result = append(result, entry)
-	}
-	h.log.Infow("MCP transfer list returned", "count", len(result))
-	return nil, result, nil
-}
-
 func (h *Handler) createTransfer(
 	ctx context.Context,
 	request *mcp.CallToolRequest,
@@ -576,20 +498,16 @@ func (h *Handler) getPaymentInstructions(
 		return nil, paymentInstructionsOutput{}, errors.New("current identifier and transfer reference are required")
 	}
 
-	transfers, err := h.core.ListTransfers(ctx)
-	if err != nil {
-		h.log.Errorw("MCP transfer verification failed before payment instructions", "direction", direction, "error", err)
-		return nil, paymentInstructionsOutput{}, errors.New("could not verify the transfer; payment instructions are unavailable")
-	}
-	if !hasEligibleTransfer(transfers, identifier, reference, direction, method) {
-		return nil, paymentInstructionsOutput{}, errors.New("no matching transfer is eligible for payment instructions")
-	}
-
 	instructions, err := h.core.GetPaymentInstructions(ctx, coreapi.PaymentInstructionsInput{
-		Direction: direction,
-		Method:    method,
+		Direction:         direction,
+		Method:            method,
+		Identifier:        identifier,
+		TransferReference: reference,
 	})
 	if err != nil {
+		if errors.Is(err, coreapi.ErrTransferNotEligibleForPaymentInstructions) {
+			return nil, paymentInstructionsOutput{}, errors.New("no matching transfer is eligible for payment instructions")
+		}
 		h.log.Errorw("MCP payment instructions lookup failed", "direction", direction, "error", err)
 		return nil, paymentInstructionsOutput{}, errors.New("payment instructions are temporarily unavailable")
 	}
@@ -611,27 +529,6 @@ func (h *Handler) getPaymentInstructions(
 	}
 	h.log.Infow("MCP payment instructions returned", "direction", direction)
 	return nil, result, nil
-}
-
-func hasEligibleTransfer(
-	transfers []coreapi.Transfer,
-	identifier, reference, direction, method string,
-) bool {
-	for _, transfer := range transfers {
-		if transfer.Identifier != identifier || transfer.Reference != reference ||
-			normalizeTransferDirection(transfer.Direction) != direction {
-			continue
-		}
-		status := strings.ToUpper(strings.TrimSpace(transfer.Status))
-		if status != "DRAFT" && status != "AWAITING_PAYMENT" {
-			continue
-		}
-		if !strings.EqualFold(strings.TrimSpace(transfer.Beneficiary.PaymentMethod), method) {
-			continue
-		}
-		return true
-	}
-	return false
 }
 
 func normalizeTransferDirection(direction string) string {

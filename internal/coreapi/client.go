@@ -30,7 +30,6 @@ type Client interface {
 	Rate(ctx context.Context, base, quote string) (*Rate, error)
 	CreateQuote(ctx context.Context, input CreateQuoteInput, idempotencyKey string) (*Quote, error)
 	CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error)
-	ListTransfers(ctx context.Context) ([]Transfer, error)
 	ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error)
 	GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error)
 }
@@ -136,14 +135,6 @@ func (c *client) CreateTransfer(ctx context.Context, input CreateTransferInput, 
 	return &transfer, nil
 }
 
-func (c *client) ListTransfers(ctx context.Context) ([]Transfer, error) {
-	var transfers []Transfer
-	if err := c.do(ctx, http.MethodGet, pathTransfers, nil, nil, "", &transfers); err != nil {
-		return nil, err
-	}
-	return transfers, nil
-}
-
 func (c *client) ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error) {
 	var methods []PaymentMethod
 	if err := c.do(ctx, http.MethodGet, pathPaymentMethod, nil, nil, "", &methods); err != nil {
@@ -153,18 +144,79 @@ func (c *client) ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error
 }
 
 func (c *client) GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error) {
-	if input.Direction != "GHS_XOF" && input.Direction != "XOF_GHS" {
+	direction := strings.ToUpper(strings.TrimSpace(input.Direction))
+	method := strings.TrimSpace(input.Method)
+	identifier := strings.TrimSpace(input.Identifier)
+	reference := strings.TrimSpace(input.TransferReference)
+	if direction != "GHS_XOF" && direction != "XOF_GHS" {
 		return nil, errors.New("get core api payment instructions: unsupported direction")
 	}
-	if strings.TrimSpace(input.Method) == "" || len(input.Method) > 128 {
+	if method == "" || len(method) > 128 {
 		return nil, errors.New("get core api payment instructions: method is required")
+	}
+	if identifier == "" || reference == "" {
+		return nil, errors.New("get core api payment instructions: identifier and transfer reference are required")
+	}
+	if len(identifier) > 128 || len(reference) > 64 {
+		return nil, errors.New("get core api payment instructions: identifier or reference exceeds limits")
+	}
+
+	eligible, err := c.paymentTransferEligible(ctx, identifier, reference, direction, method)
+	if err != nil {
+		return nil, fmt.Errorf("verify core api transfer before payment instructions: %w", err)
+	}
+	if !eligible {
+		return nil, ErrTransferNotEligibleForPaymentInstructions
 	}
 
 	var instructions PaymentInstructions
-	if err := c.do(ctx, http.MethodPost, pathPaymentInstruction, nil, input, "", &instructions); err != nil {
+	request := struct {
+		Direction string `json:"direction"`
+		Method    string `json:"method"`
+	}{
+		Direction: direction,
+		Method:    method,
+	}
+	if err := c.do(ctx, http.MethodPost, pathPaymentInstruction, nil, request, "", &instructions); err != nil {
 		return nil, err
 	}
 	return &instructions, nil
+}
+
+func (c *client) paymentTransferEligible(
+	ctx context.Context,
+	identifier, reference, direction, method string,
+) (bool, error) {
+	var transfers []Transfer
+	if err := c.do(ctx, http.MethodGet, pathTransfers, nil, nil, "", &transfers); err != nil {
+		return false, err
+	}
+	for _, transfer := range transfers {
+		if transfer.Identifier != identifier || transfer.Reference != reference ||
+			normalizeTransferDirection(transfer.Direction) != direction {
+			continue
+		}
+		status := strings.ToUpper(strings.TrimSpace(transfer.Status))
+		if status != "DRAFT" && status != "AWAITING_PAYMENT" {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(transfer.Beneficiary.PaymentMethod), method) {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func normalizeTransferDirection(direction string) string {
+	switch strings.ToUpper(strings.TrimSpace(direction)) {
+	case "GHS_XOF", "GHS_TO_XOF", "GH_TO_CI":
+		return "GHS_XOF"
+	case "XOF_GHS", "XOF_TO_GHS", "CI_TO_GH":
+		return "XOF_GHS"
+	default:
+		return ""
+	}
 }
 
 // do executes one logical call. Retries are limited to transport failures and
