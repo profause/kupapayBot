@@ -41,6 +41,24 @@ func TestMCPExchangeRateTool(t *testing.T) {
 			Fee:          decimalPtr("15"),
 			ExpiresAt:    "2026-12-05T02:00:00Z",
 		},
+		transfers: []coreapi.Transfer{
+			{ID: "transfer-own", Identifier: "233500000001", Reference: "KP-own", Amount: decimal.RequireFromString("3000"), Direction: "GHS_XOF", Status: "DRAFT"},
+			{ID: "transfer-other", Identifier: "233500000002", Reference: "KP-other", Amount: decimal.RequireFromString("100"), Direction: "GHS_XOF", Status: "PAID"},
+		},
+		transfer: &coreapi.Transfer{
+			ID:         "transfer-created",
+			Identifier: "233500000001",
+			Amount:     decimal.RequireFromString("3000"),
+			Direction:  "GHS_XOF",
+			Status:     "DRAFT",
+		},
+		instructions: &coreapi.PaymentInstructions{
+			Account:      "0244000000",
+			Currency:     "GHS",
+			Direction:    "GHS_XOF",
+			Method:       "MTN Mobile Money",
+			ProviderName: "MTN Ghana",
+		},
 	}
 	handler := newTestHandler(t, core, "test-api-key")
 	server := httptest.NewServer(handler)
@@ -64,15 +82,17 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools() error = %v", err)
 	}
-	if len(tools.Tools) != 2 {
-		t.Fatalf("tool count = %d, want get_exchange_rate and create_quote", len(tools.Tools))
+	if len(tools.Tools) != 5 {
+		t.Fatalf("tool count = %d, want exchange-rate, quote, and transfer tools", len(tools.Tools))
 	}
 	foundTools := make(map[string]bool)
 	for _, tool := range tools.Tools {
 		foundTools[tool.Name] = true
 	}
-	if !foundTools["get_exchange_rate"] || !foundTools["create_quote"] {
-		t.Fatalf("tools = %#v, want get_exchange_rate and create_quote", tools.Tools)
+	for _, name := range []string{"get_exchange_rate", "create_quote", "list_transfers", "create_transfer", "get_payment_instructions"} {
+		if !foundTools[name] {
+			t.Fatalf("tools = %#v, missing %s", tools.Tools, name)
+		}
 	}
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -149,6 +169,12 @@ func TestMCPExchangeRateTool(t *testing.T) {
 		quoteOutput["fee"] != "15" || quoteOutput["expires_at"] != "2026-12-05T02:00:00Z" {
 		t.Errorf("quote output = %#v", quoteOutput)
 	}
+	if _, ok := quoteOutput["receive_amount"]; ok {
+		t.Errorf("quote output included an absent receive amount: %#v", quoteOutput)
+	}
+	if _, ok := quoteOutput["total_amount"]; ok {
+		t.Errorf("quote output included an absent total amount: %#v", quoteOutput)
+	}
 	if core.quoteCalls != 1 || core.lastQuoteInput.Identifier != "233500000001" ||
 		core.lastQuoteInput.Amount.String() != "3000" ||
 		core.lastQuoteInput.SourceCurrency != "GHS" || core.lastQuoteInput.DestinationCurrency != "XOF" ||
@@ -173,6 +199,137 @@ func TestMCPExchangeRateTool(t *testing.T) {
 	}
 	if core.quoteCalls != 1 {
 		t.Errorf("Core API quote calls after invalid amount = %d, want 1", core.quoteCalls)
+	}
+
+	transferList, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "list_transfers",
+		Arguments: map[string]any{
+			"identifier": "233500000001",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(list_transfers) error = %v", err)
+	}
+	if transferList.IsError {
+		t.Fatalf("CallTool(list_transfers) returned tool error: %v", transferList.GetError())
+	}
+	transferListOutput, ok := transferList.StructuredContent.([]any)
+	if !ok {
+		t.Fatalf("list_transfers StructuredContent type = %T, want []any", transferList.StructuredContent)
+	}
+	if len(transferListOutput) != 1 {
+		t.Fatalf("list_transfers returned %d records, want only matching identifier", len(transferListOutput))
+	}
+	ownTransfer, ok := transferListOutput[0].(map[string]any)
+	if !ok || ownTransfer["id"] != "transfer-own" {
+		t.Fatalf("list_transfers output = %#v, want matching transfer only", transferList.StructuredContent)
+	}
+	if _, hasIdentifier := ownTransfer["identifier"]; hasIdentifier {
+		t.Fatalf("list_transfers exposed identifier: %#v", ownTransfer)
+	}
+
+	createdTransfer, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "create_transfer",
+		Arguments: map[string]any{
+			"amount":     "3000",
+			"direction":  "GHS_XOF",
+			"identifier": "233500000001",
+			"confirmed":  true,
+			"sender": map[string]any{
+				"name": "Sender Name",
+			},
+			"beneficiary": map[string]any{
+				"accountNumber": "0244000000",
+				"address":       "Accra",
+				"name":          "Recipient Name",
+				"paymentMethod": "MTN",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(create_transfer) error = %v", err)
+	}
+	if createdTransfer.IsError {
+		t.Fatalf("CallTool(create_transfer) returned tool error: %v", createdTransfer.GetError())
+	}
+	createdTransferOutput, ok := createdTransfer.StructuredContent.(map[string]any)
+	if !ok || createdTransferOutput["id"] != "transfer-created" ||
+		createdTransferOutput["status"] != "DRAFT" || createdTransferOutput["reference"] == "" {
+		t.Fatalf("create_transfer output = %#v", createdTransfer.StructuredContent)
+	}
+	if core.transferCalls != 1 || core.lastTransferInput.Amount.String() != "3000" ||
+		core.lastTransferInput.Identifier != "233500000001" ||
+		core.lastTransferInput.Beneficiary.PaymentMethod != "MTN" ||
+		core.lastTransferInput.Reference != core.lastTransferIdempotencyKey ||
+		core.lastTransferIdempotencyKey == "" {
+		t.Errorf("CreateTransfer call = %#v (calls %d, key %q)", core.lastTransferInput, core.transferCalls, core.lastTransferIdempotencyKey)
+	}
+
+	unconfirmed, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "create_transfer",
+		Arguments: map[string]any{
+			"amount":     "3000",
+			"direction":  "GHS_XOF",
+			"identifier": "233500000001",
+			"confirmed":  false,
+			"sender": map[string]any{
+				"name": "Sender Name",
+			},
+			"beneficiary": map[string]any{
+				"accountNumber": "0244000000",
+				"address":       "Accra",
+				"name":          "Recipient Name",
+				"paymentMethod": "MTN",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(unconfirmed create_transfer) transport error = %v", err)
+	}
+	if !unconfirmed.IsError || core.transferCalls != 1 {
+		t.Fatalf("unconfirmed transfer result = %#v; Core API calls = %d", unconfirmed, core.transferCalls)
+	}
+
+	createdReference, _ := createdTransferOutput["reference"].(string)
+	instructionResult, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "get_payment_instructions",
+		Arguments: map[string]any{
+			"direction":          "GHS_XOF",
+			"method":             "MTN",
+			"identifier":         "233500000001",
+			"transfer_reference": createdReference,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(get_payment_instructions) error = %v", err)
+	}
+	if instructionResult.IsError {
+		t.Fatalf("CallTool(get_payment_instructions) returned tool error: %v", instructionResult.GetError())
+	}
+	instructionOutput, ok := instructionResult.StructuredContent.(map[string]any)
+	if !ok || instructionOutput["account"] != "0244000000" ||
+		instructionOutput["provider_name"] != "MTN Ghana" {
+		t.Fatalf("payment instruction output = %#v", instructionResult.StructuredContent)
+	}
+	if core.instructionCalls != 1 || core.lastInstructionInput.Direction != "GHS_XOF" ||
+		core.lastInstructionInput.Method != "MTN" {
+		t.Errorf("payment instruction request = %#v calls=%d", core.lastInstructionInput, core.instructionCalls)
+	}
+
+	unverifiedInstructions, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "get_payment_instructions",
+		Arguments: map[string]any{
+			"direction":          "GHS_XOF",
+			"method":             "MTN",
+			"identifier":         "233500000001",
+			"transfer_reference": "not-a-transfer",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CallTool(unverified payment instructions) transport error = %v", err)
+	}
+	if !unverifiedInstructions.IsError || core.instructionCalls != 1 {
+		t.Fatalf("unverified instructions result = %#v; Core API calls = %d", unverifiedInstructions, core.instructionCalls)
 	}
 }
 
@@ -264,16 +421,27 @@ func newTestHandler(t *testing.T, core coreapi.Client, apiKey string) *Handler {
 }
 
 type coreStub struct {
-	rate               *coreapi.Rate
-	rateErr            error
-	rateCalls          int
-	lastBase           string
-	lastQuote          string
-	quote              *coreapi.Quote
-	quoteErr           error
-	quoteCalls         int
-	lastQuoteInput     coreapi.CreateQuoteInput
-	lastIdempotencyKey string
+	rate                       *coreapi.Rate
+	rateErr                    error
+	rateCalls                  int
+	lastBase                   string
+	lastQuote                  string
+	quote                      *coreapi.Quote
+	quoteErr                   error
+	quoteCalls                 int
+	lastQuoteInput             coreapi.CreateQuoteInput
+	lastIdempotencyKey         string
+	transfers                  []coreapi.Transfer
+	transfersErr               error
+	transferCalls              int
+	lastTransferInput          coreapi.CreateTransferInput
+	lastTransferIdempotencyKey string
+	transfer                   *coreapi.Transfer
+	transferErr                error
+	instructions               *coreapi.PaymentInstructions
+	instructionsErr            error
+	instructionCalls           int
+	lastInstructionInput       coreapi.PaymentInstructionsInput
 }
 
 func (s *coreStub) Rate(_ context.Context, base, quote string) (*coreapi.Rate, error) {
@@ -293,6 +461,44 @@ func (s *coreStub) CreateQuote(_ context.Context, input coreapi.CreateQuoteInput
 		return nil, errors.New("unexpected CreateQuote call")
 	}
 	return s.quote, nil
+}
+
+func (s *coreStub) CreateTransfer(_ context.Context, input coreapi.CreateTransferInput, idempotencyKey string) (*coreapi.Transfer, error) {
+	s.transferCalls++
+	s.lastTransferInput = input
+	s.lastTransferIdempotencyKey = idempotencyKey
+	if s.transferErr != nil {
+		return nil, s.transferErr
+	}
+	if s.transfer == nil {
+		return nil, errors.New("unexpected CreateTransfer call")
+	}
+	created := *s.transfer
+	created.Identifier = input.Identifier
+	created.Reference = input.Reference
+	created.Direction = input.Direction
+	created.Beneficiary = input.Beneficiary
+	s.transfers = append(s.transfers, created)
+	return s.transfer, nil
+}
+
+func (s *coreStub) ListTransfers(context.Context) ([]coreapi.Transfer, error) {
+	if s.transfersErr != nil {
+		return nil, s.transfersErr
+	}
+	return s.transfers, nil
+}
+
+func (s *coreStub) GetPaymentInstructions(_ context.Context, input coreapi.PaymentInstructionsInput) (*coreapi.PaymentInstructions, error) {
+	s.instructionCalls++
+	s.lastInstructionInput = input
+	if s.instructionsErr != nil {
+		return nil, s.instructionsErr
+	}
+	if s.instructions == nil {
+		return nil, errors.New("unexpected GetPaymentInstructions call")
+	}
+	return s.instructions, nil
 }
 
 type bearerRoundTripper struct {

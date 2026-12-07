@@ -78,6 +78,18 @@ func (s *coreStub) CreateQuote(_ context.Context, input coreapi.CreateQuoteInput
 	return s.quote, nil
 }
 
+func (*coreStub) CreateTransfer(context.Context, coreapi.CreateTransferInput, string) (*coreapi.Transfer, error) {
+	return nil, errors.New("unexpected CreateTransfer call")
+}
+
+func (*coreStub) ListTransfers(context.Context) ([]coreapi.Transfer, error) {
+	return nil, errors.New("unexpected ListTransfers call")
+}
+
+func (*coreStub) GetPaymentInstructions(context.Context, coreapi.PaymentInstructionsInput) (*coreapi.PaymentInstructions, error) {
+	return nil, errors.New("unexpected GetPaymentInstructions call")
+}
+
 type queueStub struct {
 	messages []queue.OutboundMessage
 }

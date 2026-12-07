@@ -19,13 +19,19 @@ import (
 // Paths owned by the core API contract. Keep them in one place: when the
 // upstream contract is versioned, this file is the only one that changes.
 const (
-	pathRates  = "/api/v1/rates/exchange"
-	pathQuotes = "/api/v1/quotes"
+	pathRates              = "/api/v1/rates/exchange"
+	pathQuotes             = "/api/v1/quotes"
+	pathTransfers          = "/api/v1/payment/transfers"
+	pathPaymentInstruction = "/api/v1/payment/instruction"
+	pathPaymentMethod      = "/api/v1/payment/methods"
 )
 
 type Client interface {
 	Rate(ctx context.Context, base, quote string) (*Rate, error)
 	CreateQuote(ctx context.Context, input CreateQuoteInput, idempotencyKey string) (*Quote, error)
+	CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error)
+	ListTransfers(ctx context.Context) ([]Transfer, error)
+	GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error)
 }
 
 var _ Client = (*client)(nil)
@@ -95,6 +101,61 @@ func (c *client) CreateQuote(ctx context.Context, input CreateQuoteInput, idempo
 		return nil, errors.New("decode core api quote: required amount or identifier is missing")
 	}
 	return &quote, nil
+}
+
+func (c *client) CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error) {
+	if !input.Amount.IsPositive() {
+		return nil, errors.New("create core api transfer: amount must be positive")
+	}
+	if input.Direction != "GHS_XOF" && input.Direction != "XOF_GHS" {
+		return nil, errors.New("create core api transfer: unsupported direction")
+	}
+	if strings.TrimSpace(input.Identifier) == "" || strings.TrimSpace(input.Reference) == "" {
+		return nil, errors.New("create core api transfer: identifier and reference are required")
+	}
+	if len(input.Identifier) > 128 || len(input.Reference) > 64 ||
+		len(input.Sender.Name) > 128 ||
+		len(input.Beneficiary.AccountNumber) > 64 || len(input.Beneficiary.Address) > 256 ||
+		len(input.Beneficiary.Name) > 128 || len(input.Beneficiary.PaymentMethod) > 32 ||
+		strings.TrimSpace(input.Sender.Name) == "" ||
+		strings.TrimSpace(input.Beneficiary.AccountNumber) == "" ||
+		strings.TrimSpace(input.Beneficiary.Address) == "" ||
+		strings.TrimSpace(input.Beneficiary.Name) == "" ||
+		strings.TrimSpace(input.Beneficiary.PaymentMethod) == "" {
+		return nil, errors.New("create core api transfer: required transfer details are missing or exceed limits")
+	}
+	if strings.TrimSpace(idempotencyKey) == "" {
+		return nil, errors.New("create core api transfer: idempotency key is required")
+	}
+
+	var transfer Transfer
+	if err := c.do(ctx, http.MethodPost, pathTransfers, nil, input, idempotencyKey, &transfer); err != nil {
+		return nil, err
+	}
+	return &transfer, nil
+}
+
+func (c *client) ListTransfers(ctx context.Context) ([]Transfer, error) {
+	var transfers []Transfer
+	if err := c.do(ctx, http.MethodGet, pathTransfers, nil, nil, "", &transfers); err != nil {
+		return nil, err
+	}
+	return transfers, nil
+}
+
+func (c *client) GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error) {
+	if input.Direction != "GHS_XOF" && input.Direction != "XOF_GHS" {
+		return nil, errors.New("get core api payment instructions: unsupported direction")
+	}
+	if strings.TrimSpace(input.Method) == "" || len(input.Method) > 128 {
+		return nil, errors.New("get core api payment instructions: method is required")
+	}
+
+	var instructions PaymentInstructions
+	if err := c.do(ctx, http.MethodPost, pathPaymentInstruction, nil, input, "", &instructions); err != nil {
+		return nil, err
+	}
+	return &instructions, nil
 }
 
 // do executes one logical call. Retries are limited to transport failures and

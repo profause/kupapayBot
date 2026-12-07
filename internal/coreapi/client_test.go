@@ -165,3 +165,108 @@ func TestCreateQuoteRejectsMissingRequiredFields(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateTransferUsesDocumentedRequestAndIdempotencyKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/payment/transfers" {
+			t.Errorf("request = %s %s, want POST /api/v1/payment/transfers", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("X-API-Key") != "test-api-key" {
+			t.Errorf("X-API-Key = %q, want test-api-key", r.Header.Get("X-API-Key"))
+		}
+		if r.Header.Get("Idempotency-Key") != "KP-reference" {
+			t.Errorf("Idempotency-Key = %q, want KP-reference", r.Header.Get("Idempotency-Key"))
+		}
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		if string(body["amount"]) != "3000" {
+			t.Errorf("amount JSON = %s, want unquoted number 3000", body["amount"])
+		}
+		for field, want := range map[string]string{
+			"direction":  `"GHS_XOF"`,
+			"identifier": `"233500000001"`,
+			"reference":  `"KP-reference"`,
+		} {
+			if string(body[field]) != want {
+				t.Errorf("%s = %s, want %s", field, body[field], want)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"status":true,"data":{"id":"transfer-1","reference":"KP-reference","amount":3000,"direction":"GHS_XOF","identifier":"233500000001","status":"DRAFT"}}`))
+	}))
+	defer server.Close()
+
+	transfer, err := testClient(t, server).CreateTransfer(context.Background(), CreateTransferInput{
+		Amount:     decimal.RequireFromString("3000"),
+		Direction:  "GHS_XOF",
+		Identifier: "233500000001",
+		Reference:  "KP-reference",
+		Sender:     TransferSender{Name: "Sender"},
+		Beneficiary: TransferBeneficiary{
+			AccountNumber: "0244000000",
+			Address:       "Accra",
+			Name:          "Recipient",
+			PaymentMethod: "MTN",
+		},
+	}, "KP-reference")
+	if err != nil {
+		t.Fatalf("CreateTransfer() error = %v", err)
+	}
+	if transfer.ID != "transfer-1" || transfer.Reference != "KP-reference" ||
+		transfer.Amount.String() != "3000" || transfer.Status != "DRAFT" {
+		t.Errorf("transfer = %#v", transfer)
+	}
+}
+
+func TestListTransfersUsesPaymentTransfersEndpoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/payment/transfers" {
+			t.Errorf("request = %s %s, want GET /api/v1/payment/transfers", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":true,"data":[{"id":"transfer-1","identifier":"233500000001","reference":"KP-reference","amount":3000,"direction":"GHS_XOF","status":"DRAFT"}]}`))
+	}))
+	defer server.Close()
+
+	transfers, err := testClient(t, server).ListTransfers(context.Background())
+	if err != nil {
+		t.Fatalf("ListTransfers() error = %v", err)
+	}
+	if len(transfers) != 1 || transfers[0].ID != "transfer-1" ||
+		transfers[0].Identifier != "233500000001" || transfers[0].Amount.String() != "3000" {
+		t.Errorf("transfers = %#v", transfers)
+	}
+}
+
+func TestGetPaymentInstructionsUsesDocumentedRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/payment/instruction" {
+			t.Errorf("request = %s %s, want POST /api/v1/payment/instruction", r.Method, r.URL.Path)
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		if body["direction"] != "GHS_XOF" || body["method"] != "MTN" {
+			t.Errorf("request body = %#v, want GHS_XOF/MTN", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":true,"data":{"account":"0244000000","alias":"MTN","currency":"GHS","direction":"GHS_XOF","method":"MTN Mobile Money","providerName":"MTN Ghana","referenceFormat":"KP-{id}","type":"MOBILEMONEY"}}`))
+	}))
+	defer server.Close()
+
+	instructions, err := testClient(t, server).GetPaymentInstructions(context.Background(), PaymentInstructionsInput{
+		Direction: "GHS_XOF",
+		Method:    "MTN",
+	})
+	if err != nil {
+		t.Fatalf("GetPaymentInstructions() error = %v", err)
+	}
+	if instructions.Account != "0244000000" || instructions.Method != "MTN Mobile Money" ||
+		instructions.ProviderName != "MTN Ghana" || instructions.ReferenceFormat != "KP-{id}" {
+		t.Errorf("instructions = %#v", instructions)
+	}
+}
