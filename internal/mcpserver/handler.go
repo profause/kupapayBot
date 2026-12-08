@@ -160,6 +160,10 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 	streamable := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return h.server },
 		&mcp.StreamableHTTPOptions{
+			// The bot client calls tools/call with a single JSON POST and no session handshake.
+			// Stateless mode synthesises the initialize state for that old-protocol request; without
+			// it the handler rejects the call for a missing Mcp-Session-Id.
+			Stateless:    true,
 			JSONResponse: true,
 		},
 	)
