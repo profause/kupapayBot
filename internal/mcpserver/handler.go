@@ -483,7 +483,7 @@ func transferInputSchema() map[string]any {
 		"properties": map[string]any{
 			"amount": map[string]any{
 				"type":        "string",
-				"description": "Positive decimal amount in the source currency, copied from the confirmed quote.",
+				"description": "Positive decimal amount in the source currency, collected from the customer.",
 			},
 			"direction": map[string]any{
 				"type":        "string",
@@ -496,7 +496,7 @@ func transferInputSchema() map[string]any {
 			},
 			"confirmed": map[string]any{
 				"type":        "boolean",
-				"description": "Set true only after the customer explicitly confirms the complete transfer summary.",
+				"description": "Set true only after the customer explicitly confirms the collected transfer details. False is rejected.",
 			},
 			"sender": map[string]any{
 				"type": "object",
