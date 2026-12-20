@@ -152,3 +152,8 @@ type PaymentInstructions struct {
 	ReferenceFormat string `json:"referenceFormat"`
 	Type            string `json:"type"`
 }
+
+type PaymentMethodsFilter struct {
+	Direction string `json:"direction,omitempty" example:"GHS_XOF,XOF_GHS"`
+	Currency  string `json:"currency,omitempty" example:"GHS,XOF"`
+}

@@ -87,10 +87,15 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"direction": map[string]any{
+					"type":        "string",
+					"enum":        []string{"GHS_XOF", "XOF_GHS"},
+					"description": "Optional transfer-direction filter for the chosen destination currency: GHS_XOF for Ghana to Côte d'Ivoire; XOF_GHS for Côte d'Ivoire to Ghana.",
+				},
 				"currency": map[string]any{
 					"type":        "string",
 					"enum":        []string{"GHS", "XOF"},
-					"description": "Optional sending-currency filter for the chosen transfer direction: GHS for GHS_XOF, XOF for XOF_GHS.",
+					"description": "Optional destination-currency filter for the chosen transfer direction: GHS for XOF_GHS, XOF for GHS_XOF.",
 				},
 			},
 			"additionalProperties": false,
@@ -247,7 +252,11 @@ func (h *Handler) listPaymentMethods(
 		return nil, nil, errors.New("unsupported currency; use GHS or XOF")
 	}
 
-	methods, err := h.core.ListPaymentMethods(ctx, currency)
+	filter := coreapi.PaymentMethodsFilter{
+		Currency:  currency,
+		Direction: strings.ToUpper(strings.TrimSpace(input.Direction)),
+	}
+	methods, err := h.core.ListPaymentMethods(ctx, filter)
 	if err != nil {
 		h.log.Errorw("MCP payment method list failed", "error", err)
 		return nil, nil, errors.New("payment methods are temporarily unavailable")

@@ -25,7 +25,8 @@ type quoteInput struct {
 }
 
 type paymentMethodsFilterInput struct {
-	Currency string `json:"currency,omitempty" jsonschema:"optional currency code to filter payment methods; supported codes are GHS and XOF"`
+	Currency  string `json:"currency,omitempty" jsonschema:"optional currency code to filter payment methods; supported codes are GHS and XOF"`
+	Direction string `json:"direction,omitempty" jsonschema:"optional transfer direction to filter payment methods; supported values are GHS_XOF and XOF_GHS"`
 }
 
 type quoteOutput struct {
