@@ -140,7 +140,7 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 	mcp.AddTool(h.server, &mcp.Tool{
 		Name:        "get_payment_instructions",
 		Title:       "Get KupaPay payment instructions",
-		Description: "Fetch the payment account and method details for a transfer that exists in DRAFT or AWAITING_PAYMENT. The server verifies the transfer reference and current WhatsApp identifier. These instructions do not confirm payment.",
+		Description: "Fetch the payment account and method details for a transfer that exists in DRAFT or AWAITING_PAYMENT. The server verifies the current WhatsApp identifier. These instructions do not confirm payment.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -157,10 +157,6 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 				"identifier": map[string]any{
 					"type":        "string",
 					"description": "Current WhatsApp sender ID (wa_id) from trusted conversation metadata.",
-				},
-				"transfer_reference": map[string]any{
-					"type":        "string",
-					"description": "Reference returned by create_transfer.",
 				},
 			},
 			"required":             []string{"direction", "method", "identifier", "transfer_reference"},

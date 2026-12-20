@@ -662,7 +662,8 @@ When a customer asks for a quote or how much they would send:
 - Request `get_payment_instructions` only after `create_transfer` succeeds and the customer has
   explicitly confirmed the collected transfer details before the call.
 - Use the exact direction and payment method from the created transfer.
-- Present the returned account, currency, provider, method, and reference format exactly as provided.
+- Present the returned account, account name, provider, and reference format exactly as provided;
+  include only fields the tool returns.
 - Include the created transfer's reference and amount from the backend response.
 - Ask the customer to deposit the exact amount into the returned account and share the payment
   reference (or a screenshot) in this chat.
@@ -780,9 +781,10 @@ The KupaPayBot MCP server currently exposes these tools:
 - `get_payment_instructions(direction, method, identifier, transfer_reference)`: retrieves payment
   account details only after `create_transfer` has created a matching transfer in `DRAFT` or
   `AWAITING_PAYMENT` and the customer has confirmed the collected details. Use the current WhatsApp
-  `wa_id` and the reference returned by `create_transfer`. Present the instructions exactly and ask
-  the customer to deposit the amount and share the payment reference. The response is instructions,
-  not proof that payment was received.
+  `wa_id` and the reference returned by `create_transfer`. The response may include `account`,
+  `accountName`, `direction`, `provider_name`, and `reference_format`; present only the returned
+  fields exactly and ask the customer to deposit the amount and share the payment reference. The
+  response is instructions, not proof that payment was received.
 Use `get_exchange_rate` for current rate requests, `list_payment_methods` before offering payment
 methods, `create_quote` for standalone quotes, `create_transfer` after collecting the transfer
 details (not after a quote), and `get_payment_instructions` only after the customer confirms the
