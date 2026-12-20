@@ -83,10 +83,16 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 	mcp.AddTool(h.server, &mcp.Tool{
 		Name:        "list_payment_methods",
 		Title:       "List KupaPay payment methods",
-		Description: "Fetch the simplified payment-method list from KupaPay. Return only methods supplied by the Core API. The list is not direction-specific; do not promise a method works for a transfer direction until the Core API confirms it.",
+		Description: "Fetch the simplified payment-method list from KupaPay. Optionally pass currency (GHS or XOF) as the sending currency for the chosen transfer direction. Return only methods supplied by the Core API. Do not promise a method works for a transfer direction until the Core API confirms it.",
 		InputSchema: map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{},
+			"type": "object",
+			"properties": map[string]any{
+				"currency": map[string]any{
+					"type":        "string",
+					"enum":        []string{"GHS", "XOF"},
+					"description": "Optional sending-currency filter for the chosen transfer direction: GHS for GHS_XOF, XOF for XOF_GHS.",
+				},
+			},
 			"additionalProperties": false,
 		},
 	}, h.listPaymentMethods)
@@ -236,8 +242,12 @@ func (h *Handler) listPaymentMethods(
 	_ *mcp.CallToolRequest,
 	input paymentMethodsFilterInput,
 ) (*mcp.CallToolResult, []coreapi.PaymentMethod, error) {
+	currency := strings.ToUpper(strings.TrimSpace(input.Currency))
+	if currency != "" && currency != "GHS" && currency != "XOF" {
+		return nil, nil, errors.New("unsupported currency; use GHS or XOF")
+	}
 
-	methods, err := h.core.ListPaymentMethods(ctx, input.Currency)
+	methods, err := h.core.ListPaymentMethods(ctx, currency)
 	if err != nil {
 		h.log.Errorw("MCP payment method list failed", "error", err)
 		return nil, nil, errors.New("payment methods are temporarily unavailable")
