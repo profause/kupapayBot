@@ -83,7 +83,7 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 	mcp.AddTool(h.server, &mcp.Tool{
 		Name:        "list_payment_methods",
 		Title:       "List KupaPay payment methods",
-		Description: "Fetch the simplified payment-method list from KupaPay. Optionally pass currency (GHS or XOF) as the sending currency for the chosen transfer direction. Return only methods supplied by the Core API. Do not promise a method works for a transfer direction until the Core API confirms it.",
+		Description: "Fetch the simplified payment-method list from KupaPay. Optionally filter by currency (GHS or XOF) as the destination/receive currency of the transfer, and/or by direction (GHS_XOF or XOF_GHS). Return only methods supplied by the Core API. Do not promise a method works for a transfer until the Core API confirms it.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{

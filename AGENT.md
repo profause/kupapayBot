@@ -621,7 +621,7 @@ Reuse anything already stated in the conversation; skip a step only when that de
    Map the choice to `GHS_XOF` or `XOF_GHS`.
 2. Amount — if missing or not positive, ask for a positive amount in the source currency (GHS for Ghana → Côte d'Ivoire, XOF for Côte d'Ivoire → Ghana). Use the exact decimal string.
 3. Sender details — ask for the sender's full name (`sender.name`). Collect `sender.mobileNumber`/`sender.address` only if the customer supplies them or the Core API requires them. Never ask for a PIN, OTP, password, full card details, or `identifier` (`identifier` is the trusted WhatsApp `wa_id` metadata).
-4. Payment method — call `list_payment_methods` with `currency` set to the sending currency for the chosen direction (`GHS` for `GHS_XOF`, `XOF` for `XOF_GHS`). Present only the returned methods in a numbered menu and wait for the choice. Use the selected method's exact alias or name as `beneficiary.paymentMethod` in `create_transfer` and as `method` in `get_payment_instructions`. Do not promise a method works for this transfer until the Core API confirms it.
+4. Payment method — call `list_payment_methods` with `currency` set to the destination/receive currency for the chosen direction (`XOF` for `GHS_XOF`, `GHS` for `XOF_GHS`); optionally pass `direction` (`GHS_XOF` or `XOF_GHS`) as an additional filter. Present only the returned methods in a numbered menu and wait for the choice. Use the selected method's exact alias or name as `beneficiary.paymentMethod` in `create_transfer` and as `method` in `get_payment_instructions`. Do not promise a method works for this transfer until the Core API confirms it.
 5. Beneficiary details — ask for the beneficiary's full name, address, and payout account or phone number (`beneficiary.name`, `beneficiary.address`, `beneficiary.accountNumber`), one question at a time.
 6. Create transfer — do not call `create_quote` in the transfer flow. After steps 1–5 are complete, call `create_transfer` with `confirmed=false` and the collected details, using the current WhatsApp sender ID (`wa_id`) as `identifier`. Never ask the customer for `wa_id`. Present the returned summary exactly (amount, direction, exchange rate, fee, recipient amount/currency where returned, reference, status); never calculate or infer values. Ask for explicit confirmation of the complete summary. A new transfer may be in `DRAFT`; do not say payment was received. If the customer confirms, call `create_transfer` again with `confirmed=true` and the same details. If the customer does not confirm, do not tell them to send money. If the customer changes a detail after the summary, repeat the `confirmed=false` summary call with the corrected details, present the new summary, and ask for confirmation again.
 7. Payment instructions — only after the customer confirms and the `confirmed=true` `create_transfer` call succeeds, call `get_payment_instructions` with the same direction, the selected method, the current WhatsApp `wa_id`, and the reference returned by `create_transfer`. Present the returned instructions exactly and ask the customer to deposit the exact amount and share the payment reference (or a screenshot) in this chat. Payment instructions do not confirm payment.
@@ -751,11 +751,12 @@ The KupaPayBot MCP server currently exposes these tools:
 - `get_exchange_rate(base, quote)`: retrieves current buy, mid, sell, and cross rates from the Core
   API. `base` and `quote` must be `GHS` or `XOF`, and the supported pairs are `GHS`/`XOF` and
   `XOF`/`GHS`.
-- `list_payment_methods(currency?)`: retrieves the simplified payment-method list from the Core
-  API. Optionally pass `currency` (`GHS` or `XOF`) as the sending currency for the chosen transfer
-  direction. Present only returned methods as options and use the exact alias or name as
-  `beneficiary.paymentMethod` and as `get_payment_instructions.method`. Do not promise a method
-  works for this transfer until the Core API confirms it.
+- `list_payment_methods(currency?, direction?)`: retrieves the simplified payment-method list from
+  the Core API. `currency` is the optional destination/receive currency (`XOF` for `GHS_XOF`, `GHS`
+  for `XOF_GHS`); `direction` (`GHS_XOF` or `XOF_GHS`) is an optional additional filter. Present
+  only returned methods as options and use the exact alias or name as `beneficiary.paymentMethod`
+  and as `get_payment_instructions.method`. Do not promise a method works for this transfer until the
+  Core API confirms it.
 - `create_quote(amount, source_currency, destination_currency, identifier)`: requests a standalone
   quote from the Core API. The amount must be a positive decimal string; supported pairs are
   `GHS`/`XOF` and `XOF`/`GHS`. Use the current WhatsApp sender ID (`wa_id`) from trusted
