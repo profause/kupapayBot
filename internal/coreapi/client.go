@@ -30,7 +30,7 @@ type Client interface {
 	Rate(ctx context.Context, base, quote string) (*Rate, error)
 	CreateQuote(ctx context.Context, input CreateQuoteInput, idempotencyKey string) (*Quote, error)
 	CreateTransfer(ctx context.Context, input CreateTransferInput, idempotencyKey string) (*Transfer, error)
-	ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error)
+	ListPaymentMethods(ctx context.Context, currency string) ([]PaymentMethod, error)
 	GetPaymentInstructions(ctx context.Context, input PaymentInstructionsInput) (*PaymentInstructions, error)
 }
 
@@ -135,9 +135,13 @@ func (c *client) CreateTransfer(ctx context.Context, input CreateTransferInput, 
 	return &transfer, nil
 }
 
-func (c *client) ListPaymentMethods(ctx context.Context) ([]PaymentMethod, error) {
+func (c *client) ListPaymentMethods(ctx context.Context, currency string) ([]PaymentMethod, error) {
 	var methods []PaymentMethod
-	if err := c.do(ctx, http.MethodGet, pathPaymentMethod, nil, nil, "", &methods); err != nil {
+	var query map[string]string
+	if strings.TrimSpace(currency) != "" {
+		query = map[string]string{"currency": strings.ToUpper(strings.TrimSpace(currency))}
+	}
+	if err := c.do(ctx, http.MethodGet, pathPaymentMethod, query, nil, "", &methods); err != nil {
 		return nil, err
 	}
 	return methods, nil
