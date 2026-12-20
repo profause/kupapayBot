@@ -159,7 +159,7 @@ func NewHandler(p HandlerParams) (*Handler, error) {
 					"description": "Current WhatsApp sender ID (wa_id) from trusted conversation metadata.",
 				},
 			},
-			"required":             []string{"direction", "method", "identifier", "transfer_reference"},
+			"required":             []string{"direction", "method", "identifier"},
 			"additionalProperties": false,
 		},
 	}, h.getPaymentInstructions)
@@ -418,15 +418,11 @@ func (h *Handler) getPaymentInstructions(
 	direction := strings.ToUpper(strings.TrimSpace(input.Direction))
 	method := strings.TrimSpace(input.Method)
 	identifier := strings.TrimSpace(input.Identifier)
-	reference := strings.TrimSpace(input.TransferReference)
 	if !supportedTransferDirection(direction) {
 		return nil, paymentInstructionsOutput{}, errors.New("unsupported transfer direction; use GHS_XOF or XOF_GHS")
 	}
 	if method == "" || len(method) > 128 {
 		return nil, paymentInstructionsOutput{}, errors.New("payment method is required")
-	}
-	if identifier == "" || reference == "" {
-		return nil, paymentInstructionsOutput{}, errors.New("current identifier and transfer reference are required")
 	}
 
 	instructions, err := h.core.GetPaymentInstructions(ctx, coreapi.PaymentInstructionsInput{

@@ -77,10 +77,9 @@ type createTransferOutput struct {
 }
 
 type paymentInstructionsInput struct {
-	Direction         string `json:"direction"`
-	Method            string `json:"method"`
-	Identifier        string `json:"identifier"`
-	TransferReference string `json:"transfer_reference"`
+	Direction  string `json:"direction"`
+	Method     string `json:"method"`
+	Identifier string `json:"identifier"`
 }
 
 type paymentInstructionsOutput struct {
