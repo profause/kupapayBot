@@ -158,21 +158,14 @@ func (c *client) GetPaymentInstructions(ctx context.Context, input PaymentInstru
 	direction := strings.ToUpper(strings.TrimSpace(input.Direction))
 	method := strings.TrimSpace(input.Method)
 	identifier := strings.TrimSpace(input.Identifier)
-	reference := strings.TrimSpace(input.TransferReference)
 	if direction != "GHS_XOF" && direction != "XOF_GHS" {
 		return nil, errors.New("get core api payment instructions: unsupported direction")
 	}
 	if method == "" || len(method) > 128 {
 		return nil, errors.New("get core api payment instructions: method is required")
 	}
-	if identifier == "" || reference == "" {
-		return nil, errors.New("get core api payment instructions: identifier and transfer reference are required")
-	}
-	if len(identifier) > 128 || len(reference) > 64 {
-		return nil, errors.New("get core api payment instructions: identifier or reference exceeds limits")
-	}
 
-	eligible, err := c.paymentTransferEligible(ctx, identifier, reference, direction, method)
+	eligible, err := c.paymentTransferEligible(ctx, identifier, direction, method)
 	if err != nil {
 		return nil, fmt.Errorf("verify core api transfer before payment instructions: %w", err)
 	}
@@ -196,14 +189,14 @@ func (c *client) GetPaymentInstructions(ctx context.Context, input PaymentInstru
 
 func (c *client) paymentTransferEligible(
 	ctx context.Context,
-	identifier, reference, direction, method string,
+	identifier, direction, method string,
 ) (bool, error) {
 	var transfers []Transfer
 	if err := c.do(ctx, http.MethodGet, pathTransfers, nil, nil, "", &transfers); err != nil {
 		return false, err
 	}
 	for _, transfer := range transfers {
-		if transfer.Identifier != identifier || transfer.Reference != reference ||
+		if transfer.Identifier != identifier ||
 			normalizeTransferDirection(transfer.Direction) != direction {
 			continue
 		}

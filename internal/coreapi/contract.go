@@ -127,10 +127,9 @@ type Transfer struct {
 }
 
 type PaymentInstructionsInput struct {
-	Direction         string `json:"direction"`
-	Method            string `json:"method"`
-	Identifier        string `json:"-"`
-	TransferReference string `json:"-"`
+	Direction  string `json:"direction"`
+	Method     string `json:"method"`
+	Identifier string `json:"identifier"`
 }
 
 type PaymentMethod struct {
@@ -143,14 +142,11 @@ type PaymentMethod struct {
 }
 
 type PaymentInstructions struct {
-	Account         string `json:"account"`
-	Alias           string `json:"alias"`
-	Currency        string `json:"currency"`
-	Direction       string `json:"direction"`
-	Method          string `json:"method"`
-	ProviderName    string `json:"providerName"`
-	ReferenceFormat string `json:"referenceFormat"`
-	Type            string `json:"type"`
+	Direction       string `json:"direction" example:"GHS_XOF"`
+	Account         string `json:"account" example:"0244000000"`
+	AccountName     string `json:"accountName" example:"Kupapay Ghana"`
+	ReferenceFormat string `json:"referenceFormat,omitempty" example:"KP-{id}"`
+	Provider        string `json:"provider,omitempty" example:"MTN Ghana"`
 }
 
 type PaymentMethodsFilter struct {

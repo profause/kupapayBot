@@ -85,11 +85,8 @@ type paymentInstructionsInput struct {
 
 type paymentInstructionsOutput struct {
 	Account         string `json:"account"`
-	Alias           string `json:"alias,omitempty"`
-	Currency        string `json:"currency,omitempty"`
+	AccountName     string `json:"accountName,omitempty"`
 	Direction       string `json:"direction"`
-	Method          string `json:"method"`
 	ProviderName    string `json:"provider_name,omitempty"`
 	ReferenceFormat string `json:"reference_format,omitempty"`
-	Type            string `json:"type,omitempty"`
 }

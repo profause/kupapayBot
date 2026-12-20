@@ -434,10 +434,9 @@ func (h *Handler) getPaymentInstructions(
 	}
 
 	instructions, err := h.core.GetPaymentInstructions(ctx, coreapi.PaymentInstructionsInput{
-		Direction:         direction,
-		Method:            method,
-		Identifier:        identifier,
-		TransferReference: reference,
+		Direction:  direction,
+		Method:     method,
+		Identifier: identifier,
 	})
 	if err != nil {
 		if errors.Is(err, coreapi.ErrTransferNotEligibleForPaymentInstructions) {
@@ -454,13 +453,10 @@ func (h *Handler) getPaymentInstructions(
 
 	result := paymentInstructionsOutput{
 		Account:         instructions.Account,
-		Alias:           instructions.Alias,
-		Currency:        instructions.Currency,
+		AccountName:     instructions.AccountName,
 		Direction:       instructions.Direction,
-		Method:          instructions.Method,
-		ProviderName:    instructions.ProviderName,
+		ProviderName:    instructions.Provider,
 		ReferenceFormat: instructions.ReferenceFormat,
-		Type:            instructions.Type,
 	}
 	h.log.Infow("MCP payment instructions returned", "direction", direction)
 	return nil, result, nil
